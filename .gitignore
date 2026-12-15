@@ -1,0 +1,5 @@
+# yomiyasu の作業記録
+.yomiyasu/
+
+# Claude Code の個人設定
+.claude/settings.local.json
