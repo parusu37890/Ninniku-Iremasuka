@@ -1,0 +1,170 @@
+/* 『ニンニク入れますか？』の画面。見た目は docs/design/ の見本を正とする（詳細設計 8章）。
+   縦用（390×844）と横用（844×390）の配置を論理サイズで作り、#stage ごと拡大・縮小する（8.2）。 */
+
+html, body { margin: 0; height: 100%; }
+body {
+  height: 100dvh;
+  overflow: hidden;
+  background: #120C08;
+  font-family: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+button { font-family: inherit; cursor: pointer; }
+.defs { position: absolute; width: 0; height: 0; }
+[data-region] { display: contents; }
+
+#viewport {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+#stage {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  background: #241812;
+  color: #F6EBD3;
+  overflow: hidden;
+  transform-origin: center center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#stage.layout-portrait { width: 390px; height: 844px; }
+#stage.layout-landscape { width: 844px; height: 390px; }
+
+/* ---- 営業画面の骨組み ---- */
+.game { width: 100%; height: 100%; box-sizing: border-box; display: flex; gap: 8px; }
+.layout-portrait .game { flex-direction: column; padding: 10px; }
+.layout-landscape .game { flex-direction: row; padding: 8px; }
+.kitchen { display: flex; gap: 8px; height: 214px; flex: none; }
+.middle { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.right { width: 226px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+
+/* ---- スコア・アウト・一時停止の帯 ---- */
+.topbar { height: 48px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+.layout-landscape .topbar { height: 44px; padding: 0 2px; }
+.score { display: flex; flex-direction: column; line-height: 1.1; }
+.score-label { font-size: 11px; color: #CDBB9C; }
+.score-value { font-size: 26px; font-weight: 700; letter-spacing: 0.02em; }
+.layout-landscape .score-value { font-size: 22px; letter-spacing: 0; }
+.outs { display: flex; align-items: center; gap: 6px; }
+.layout-landscape .outs { gap: 5px; }
+.outs-label { font-size: 12px; color: #CDBB9C; }
+.layout-landscape .outs-label { font-size: 11px; }
+.out-dot { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #8F7A62; box-sizing: border-box; }
+.layout-landscape .out-dot { width: 14px; height: 14px; }
+.out-dot.on { background: #E0443A; border-color: #E0443A; }
+.round-btn { width: 44px; height: 44px; border-radius: 50%; background: #4A3628; border: 1px solid #7A6049; display: flex; align-items: center; justify-content: center; padding: 0; }
+
+/* ---- 得点の知らせ（8.7） ---- */
+.notices { position: relative; height: 22px; flex: none; }
+.notice-stack { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; z-index: 20; pointer-events: none; }
+.notice { background: #6A1F18; color: #FFE1DA; font-size: 12px; font-weight: 500; padding: 2px 12px; border-radius: 11px; line-height: 18px; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+.notice.plus { background: #1F5C2A; color: #E3F7DE; }
+.notice.out { background: #C8322A; color: #FFFFFF; }
+.notice.info { background: #4A3628; color: #F6EBD3; }
+
+/* ---- 席と注文票（8.3） ---- */
+.seats { background: #7B4F2E; border-top: 3px solid #A87449; border-radius: 10px; padding: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; flex: none; }
+.layout-landscape .seats { width: 262px; padding: 7px; box-sizing: border-box; }
+.seat-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ticket { height: 89px; box-sizing: border-box; background: #FBF1DC; color: #2B1D12; border-radius: 6px; padding: 5px 7px; display: flex; flex-direction: column; gap: 4px; }
+.layout-landscape .ticket, .layout-landscape .seat-empty { height: 115px; }
+.ticket.selected { outline: 3px solid #3B82F6; outline-offset: -1px; }
+.ticket.drop-hover { outline: 3px dashed #1D4ED8; outline-offset: -1px; }
+.ticket-head { display: flex; align-items: center; gap: 5px; height: 18px; }
+.seat-no { flex: none; white-space: nowrap; background: #2B1D12; color: #FBF1DC; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; line-height: 18px; }
+.bar { flex: 1; min-width: 12px; height: 5px; background: #E5D3AE; border-radius: 3px; }
+.bar > i { display: block; height: 5px; background: #3E7D3A; border-radius: 3px; }
+.bar.over { background: #F3C9C4; }
+.bar.over > i { background: #C8322A; }
+.time { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.time.over { flex: none; background: #C8322A; color: #FFFFFF; padding: 0 5px; border-radius: 4px; line-height: 18px; }
+.ticket-body { flex: 1; min-height: 0; display: flex; align-items: center; gap: 8px; }
+.size { flex: none; background: #FFFFFF; color: #2B1D12; border: 1.5px solid #2B1D12; border-radius: 4px; font-size: 15px; font-weight: 700; line-height: 1; padding: 4px 6px; }
+.layout-landscape .size { font-size: 16px; }
+.toppings { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
+.topping { display: flex; align-items: center; gap: 5px; height: 19px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.layout-landscape .topping { height: 24px; font-size: 13px; }
+.no-topping { font-size: 12px; color: #8A7660; white-space: nowrap; }
+.layout-landscape .no-topping { font-size: 13px; }
+.seat-empty { height: 89px; box-sizing: border-box; border: 1.5px dashed #C9A273; color: #EBD7B4; border-radius: 6px; display: flex; align-items: center; justify-content: center; font-size: 12px; }
+
+/* ---- 鍋とざる（8.4） ---- */
+.pot { width: 164px; flex: none; background: #5B6266; border-radius: 10px; padding: 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; }
+.layout-landscape .pot { width: auto; height: 128px; gap: 3px; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; height: 28px; flex: none; }
+.layout-landscape .panel-head { height: 26px; }
+.pot-title { font-size: 11px; font-weight: 700; color: #E3E7E9; padding-left: 2px; }
+.trash { height: 28px; padding: 0 8px; border-radius: 6px; background: #2A3135; border: none; color: #E3E7E9; font-size: 11px; display: flex; align-items: center; gap: 4px; }
+.layout-landscape .trash { height: 26px; }
+.bench .trash { background: #3B4245; }
+.trash.drop-hover { outline: 3px solid #F0473C; outline-offset: 1px; }
+.pot-water { flex: 1; min-height: 0; border-radius: 14px; border: 3px solid #A7B0B4; background: radial-gradient(ellipse at 50% 40%, #3E5F6B, #1F3036); padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.layout-landscape .pot-water { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+/* ---- 作業台と丼（8.5） ---- */
+.bench { flex: 1; min-width: 0; background: #AEB5B9; border-radius: 10px; padding: 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; color: #1E2427; }
+.layout-landscape .bench { min-height: 0; }
+.bench-title { font-size: 11px; font-weight: 500; padding-left: 2px; }
+.bench-head-left { display: flex; align-items: center; gap: 8px; }
+.call-tag { background: #1D4ED8; color: #FFFFFF; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 4px; line-height: 18px; }
+.call-tag.gone { background: #3B4245; }
+.bowls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.layout-landscape .bowls { flex: 1; min-height: 0; grid-auto-rows: minmax(0, 1fr); }
+.bowl-slot { height: 80px; border-radius: 8px; background: #C9CFD2; position: relative; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; }
+.layout-landscape .bowl-slot { height: auto; min-height: 0; }
+.bowl-slot.selected { outline: 3px solid #3B82F6; outline-offset: -2px; }
+.bowl-slot.drop-hover { outline: 3px dashed #1D4ED8; outline-offset: -2px; background: #DCE6F7; }
+.bowl-slot .shade { position: absolute; inset: 0; background: rgba(60, 66, 70, 0.45); }
+.bowl-tag { position: absolute; top: 4px; left: 4px; background: #1F2937; color: #FFFFFF; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 4px; line-height: 17px; }
+.bowl-tag.sel { background: #1D4ED8; }
+.bowl-tag.gone { background: #3B4245; }
+.bowl-tag.empty { background: none; color: #3B4245; font-weight: 500; padding: 0; }
+
+/* ---- コールの欄（8.5） ---- */
+.callbar { height: 43px; flex: none; box-sizing: border-box; background: #FBF1DC; color: #2B1D12; border-radius: 8px; display: flex; align-items: center; gap: 4px; }
+.layout-portrait .callbar { border-left: 4px solid #3B82F6; padding: 3px 5px; }
+.layout-landscape .callbar { border: 2px solid #3B82F6; padding: 2px 3px; }
+.callbar.inactive { border-color: #B89F78; }
+.call-empty { flex: 1; text-align: center; font-size: 12px; color: #8A7660; }
+
+/* ---- 具材のボタン ---- */
+.ingredients { background: #3A2A20; border-radius: 10px; padding: 7px; flex: none; }
+.layout-portrait .ingredients { display: grid; grid-template-columns: 68px repeat(4, minmax(0, 1fr)); gap: 5px; align-items: center; }
+.layout-landscape .ingredients { flex: 1; display: flex; flex-direction: column; gap: 5px; }
+.ing-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.ing-label { display: flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700; }
+.layout-landscape .ing-label { font-size: 11px; line-height: 14px; }
+.ing-btn { height: 30px; border-radius: 6px; border: none; background: #F4E6C8; color: #2B1D12; font-size: 12px; padding: 0; display: flex; align-items: center; justify-content: center; gap: 3px; }
+.layout-landscape .ing-btn { height: 34px; font-size: 11px; }
+.layout-landscape .ing-btn.extra { flex-direction: column; line-height: 12px; gap: 1px; }
+.ing-btn.active { border: 2px solid #3B82F6; background: #FFF6E0; font-weight: 700; }
+.ing-btn.karame { background: #6B3A1E; color: #FFF3E2; }
+.ing-btn.tamanegi { background: #F2E6F0; color: #4A2A48; }
+.ing-btn.cheese { background: #F7DC5A; color: #3D3000; }
+.ing-btn.uzura { background: #F7F0E1; color: #4A3D28; }
+.ing-btn.extra.active { outline: 2px solid #3B82F6; outline-offset: 1px; }
+
+/* ---- ドラッグ中の札（8.6） ---- */
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; background: #FBF1DC; color: #2B1D12; border: 1.5px dashed #1D4ED8; font-size: 11px; font-weight: 700; padding: 0 4px; border-radius: 4px; line-height: 16px; white-space: nowrap; transform-origin: 0 0; font-family: inherit; }
+
+/* ---- 重ねる表示と、営業画面以外の画面 ---- */
+.overlay { position: absolute; inset: 0; z-index: 50; background: rgba(20, 12, 8, 0.74); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.overlay-title { font-size: 22px; font-weight: 700; margin: 0; }
+.overlay-text { font-size: 13px; color: #CDBB9C; margin: 0; max-width: 300px; line-height: 1.6; }
+.screen { position: absolute; inset: 0; box-sizing: border-box; padding: 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+.btn { min-width: 160px; height: 48px; border-radius: 24px; border: none; font-size: 16px; font-weight: 700; padding: 0 24px; }
+.btn-primary { background: #E0B04A; color: #2B1D12; }
+.btn-secondary { background: #4A3628; color: #F6EBD3; border: 1px solid #7A6049; }
+
+/* ---- 開発用（?clock=MANUAL のときだけ出す。詳細設計 8.9） ---- */
+#dev-panel { position: fixed; left: 4px; top: 4px; z-index: 2000; display: flex; align-items: center; gap: 4px; background: rgba(0, 0, 0, 0.65); color: #FFFFFF; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
+#dev-panel[hidden] { display: none; }
+#dev-panel button { font-size: 12px; padding: 2px 6px; }

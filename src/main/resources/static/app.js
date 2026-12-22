@@ -1,0 +1,624 @@
+'use strict';
+/*
+ * 『ニンニク入れますか？』の画面（詳細設計 8章）。フレームワークとビルドは使わない（8.9）。
+ * サーバーから受け取った状態と、画面だけが持つ状態（選んでいる注文票、ドラッグ中のものなど）から
+ * 画面を描き直す（基本設計 2.2）。描き直しは場所（region）ごとに、中身が変わったところだけ差し替える。
+ */
+(function () {
+
+  // ---- 画面だけが使う値（詳細設計 11章。NIN-36 で yml に入れないと決めた） ----
+  /** 状態を問い合わせる間隔。 */
+  const POLL_INTERVAL_MS = 200;
+  /** 得点の知らせを出す時間。 */
+  const NOTICE_MS = 1500;
+  /** 得点の知らせを並べる最大の行数。 */
+  const NOTICE_MAX = 3;
+  /** 残り時間を補うのは、最後に状態を受け取ってからこの時間まで。通信が止まっても数字が走り続けないようにする。 */
+  const MAX_INTERPOLATION_MS = 1000;
+  /** 残り時間を滑らかに見せるための描き直しの間隔。 */
+  const REDRAW_INTERVAL_MS = 100;
+  /** 指がこれだけ動いたらドラッグとみなす。これより小さければ「押した」とみなす。 */
+  const DRAG_THRESHOLD_PX = 6;
+  /** 縦用と横用の配置の論理サイズ（8.2）。 */
+  const LAYOUTS = { portrait: { w: 390, h: 844 }, landscape: { w: 844, h: 390 } };
+
+  /** 具材。並び順はコールの欄と同じ（ヤサイ・ニンニク・アブラ・カラメ・玉ねぎ・チーズ・うずら）。 */
+  const INGREDIENTS = [
+    { key: 'YASAI', name: 'ヤサイ', icon: 'i-yasai', call: true, color: '#CFE3A4' },
+    { key: 'NINNIKU', name: 'ニンニク', icon: 'i-ninniku', call: true, color: '#F5EED3' },
+    { key: 'ABURA', name: 'アブラ', icon: 'i-abura', call: true, color: '#F3D08F' },
+    { key: 'KARAME', name: 'カラメ', icon: 'i-karame', call: false, cls: 'karame' },
+    { key: 'TAMANEGI', name: '玉ねぎ', icon: 'i-tamanegi', call: false, cls: 'tamanegi', topping: true },
+    { key: 'CHEESE', name: 'チーズ', icon: 'i-cheese', call: false, cls: 'cheese', topping: true },
+    { key: 'UZURA', name: 'うずら', icon: 'i-uzura', call: false, cls: 'uzura', topping: true },
+  ];
+  const CALL_AMOUNTS = ['SUKUNAME', 'FUTSU', 'MASHI', 'MASHIMASHI'];
+  const AMOUNT_NAMES = { SUKUNAME: '少なめ', FUTSU: '普通', MASHI: 'マシ', MASHIMASHI: 'マシマシ', ARI: 'あり', NASHI: 'なし' };
+
+  const stage = document.getElementById('stage');
+  const viewportEl = document.getElementById('viewport');
+  const devPanel = document.getElementById('dev-panel');
+
+  /** 画面の状態。サーバーの状態は state にそのまま持つ。 */
+  const app = {
+    screen: 'title',
+    layout: null,
+    scale: 1,
+    gameId: null,
+    /** 最後に受け取った状態と、受け取った時刻（performance.now()）。 */
+    state: null,
+    stateAt: 0,
+    /** 受け取り済みの出来事の番号。出来事は「状態を取る」でだけ受け取る（基本設計 4章）。 */
+    eventSeq: 0,
+    connectionLost: false,
+    selectedCustomerId: null,
+    selectedBowlNo: null,
+    notices: [],
+    /** 指を置いた所。動かせばドラッグ（drag）になる。 */
+    press: null,
+    drag: null,
+    dev: readDevParams(),
+  };
+
+  // ---- 開発用の入口（8.9） ----
+
+  /** URL の ?clock=MANUAL&seed=42 を読む。どちらも省略できる。 */
+  function readDevParams() {
+    const params = new URLSearchParams(location.search);
+    const clock = params.get('clock');
+    const seedText = params.get('seed');
+    const seed = seedText !== null && /^\d+$/.test(seedText) ? Number(seedText) : null;
+    return {
+      clock: clock === 'MANUAL' || clock === 'REAL' ? clock : null,
+      seed: seed !== null && Number.isSafeInteger(seed) ? seed : null,
+    };
+  }
+
+  // ---- 小さな道具 ----
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function icon(id, size) {
+    return '<svg width="' + size + '" height="' + size + '" aria-hidden="true"><use href="#' + id + '"></use></svg>';
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  /** 残り時間の秒数は切り上げる（6.2）。 */
+  function ceilSeconds(ms) {
+    return Math.max(0, Math.ceil(ms / 1000));
+  }
+
+  /** 超過した時間の秒数は切り捨てる（6.2）。 */
+  function floorSeconds(ms) {
+    return Math.max(0, Math.floor(ms / 1000));
+  }
+
+  function formatScore(score) {
+    return score < 0 ? '−' + Math.abs(score).toLocaleString('ja-JP') : score.toLocaleString('ja-JP');
+  }
+
+  function ingredientOf(key) {
+    return INGREDIENTS.find((ingredient) => ingredient.key === key);
+  }
+
+  // ---- サーバーとのやり取り ----
+
+  /**
+   * API を呼ぶ。返事は { ok, status, data }。通信できなかったときは status が 0。
+   * keepalive は、画面が隠れたときの一時停止（基本設計 3.4）で使う。
+   */
+  async function api(method, path, body, keepalive) {
+    const options = { method, headers: { Accept: 'application/json, application/problem+json' }, keepalive: !!keepalive };
+    if (body !== undefined) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+    try {
+      const response = await fetch(path, options);
+      const text = await response.text();
+      return { ok: response.ok, status: response.status, data: text ? JSON.parse(text) : null };
+    } catch (error) {
+      return { ok: false, status: 0, data: null };
+    }
+  }
+
+  function gamePath(suffix) {
+    return '/api/games/' + encodeURIComponent(app.gameId) + (suffix || '');
+  }
+
+  /** 営業を始める。URL に ?clock= や ?seed= があれば、それで始める。 */
+  async function startGame() {
+    const body = {};
+    if (app.dev.clock) body.clock = app.dev.clock;
+    if (app.dev.seed !== null) body.seed = app.dev.seed;
+    const res = await api('POST', '/api/games', body);
+    if (!res.ok) {
+      notify('営業を始められませんでした', 'info');
+      render();
+      return;
+    }
+    app.gameId = res.data.gameId;
+    app.eventSeq = 0;
+    app.selectedCustomerId = null;
+    app.selectedBowlNo = null;
+    app.notices = [];
+    app.connectionLost = false;
+    app.screen = 'game';
+    receiveState(res.data);
+    updateDevPanel();
+    pollLoop(app.gameId);
+  }
+
+  /** 200ミリ秒ごとに状態を取る（基本設計 4章）。失敗しても問い合わせを続ける（3.4）。 */
+  async function pollLoop(gameId) {
+    while (app.gameId === gameId) {
+      const startedAt = performance.now();
+      const res = await api('GET', gamePath('?since=' + app.eventSeq));
+      if (app.gameId !== gameId) return;
+      if (res.ok) {
+        app.connectionLost = false;
+        receiveState(res.data);
+      } else if (res.status === 404) {
+        leaveGame('営業が見つかりません。タイトルに戻りました');
+        return;
+      } else {
+        app.connectionLost = true;
+        render();
+      }
+      if (app.state && app.state.phase === 'GAME_OVER') {
+        onGameOver();
+        return;
+      }
+      await sleep(Math.max(0, POLL_INTERVAL_MS - (performance.now() - startedAt)));
+    }
+  }
+
+  /**
+   * ゲームの操作を送る。成功したら操作後の状態を描く。断られたら（409）detail を知らせの欄に出す（8.6、8.7）。
+   *
+   * @returns 成功したか
+   */
+  async function act(method, suffix, body) {
+    if (!app.gameId) return false;
+    const gameId = app.gameId;
+    const res = await api(method, gamePath(suffix), body);
+    if (app.gameId !== gameId) return false;
+    if (res.ok) {
+      receiveState(res.data);
+      return true;
+    }
+    if (res.status === 409 && res.data && res.data.detail) {
+      notify(res.data.detail, 'info');
+    } else if (res.status === 0) {
+      notify('通信できませんでした', 'info');
+    } else {
+      notify((res.data && res.data.detail) || 'うまくいきませんでした', 'info');
+    }
+    render();
+    return false;
+  }
+
+  /** 状態を受け取る。出来事があれば（「状態を取る」の返事だけ）知らせを作る。 */
+  function receiveState(state) {
+    app.state = state;
+    app.stateAt = performance.now();
+    if (Array.isArray(state.events)) {
+      state.events.forEach(onEvent);
+      app.eventSeq = Math.max(app.eventSeq, state.lastEventSeq);
+    }
+    reconcileSelection();
+    render();
+  }
+
+  /** 出来事ごとの画面の反応。ストーリーごとに足していく。 */
+  function onEvent(event) {
+    // NIN-40 以降で足す
+  }
+
+  /** 選んでいる客や丼がなくなったら選択を解く（8.3）。 */
+  function reconcileSelection() {
+    const state = app.state;
+    if (!state) return;
+    if (app.selectedCustomerId && !findSeatOf(app.selectedCustomerId)) {
+      app.selectedCustomerId = null;
+    }
+  }
+
+  function findSeatOf(customerId) {
+    if (!app.state || !customerId) return null;
+    return app.state.seats.find((seat) => seat.customer && seat.customer.id === customerId) || null;
+  }
+
+  function onGameOver() {
+    render();
+  }
+
+  function leaveGame(message) {
+    app.gameId = null;
+    app.state = null;
+    app.screen = 'title';
+    cancelDrag();
+    updateDevPanel();
+    if (message) notify(message, 'info');
+    render();
+  }
+
+  // ---- 問い合わせの合間を補う（基本設計 4章、詳細設計 8.3） ----
+
+  /** 最後に状態を受け取ってから、ゲーム内の時間がどれだけ進んだはずか。手動の時計では補わない。 */
+  function interpolatedMs(phase) {
+    const state = app.state;
+    if (!state || state.clock !== 'REAL' || app.connectionLost || state.phase !== phase) return 0;
+    return Math.min(performance.now() - app.stateAt, MAX_INTERPOLATION_MS);
+  }
+
+  /** ゲーム内の時間が進むほど減る値（期限、ゆでの残り）。 */
+  function decreasing(ms) {
+    return ms - interpolatedMs('RUNNING');
+  }
+
+  /** ゲーム内の時間が進むほど増える値（ゆで上がってからの時間）。 */
+  function increasing(ms) {
+    return ms + interpolatedMs('RUNNING');
+  }
+
+  // ---- 知らせ（8.7） ----
+
+  /** 知らせを出す。新しいものを上に積み、それぞれ1.5秒で消す。あふれたら古いものから消す。 */
+  function notify(text, tone) {
+    const notice = { id: Math.random(), text, tone: tone || 'minus' };
+    app.notices.unshift(notice);
+    app.notices = app.notices.slice(0, NOTICE_MAX);
+    setTimeout(() => {
+      app.notices = app.notices.filter((n) => n !== notice);
+      render();
+    }, NOTICE_MS);
+  }
+
+  // ---- 配置と拡大・縮小（8.2） ----
+
+  /** 横長の画面（スマホの横、PC）は横用、縦長は縦用。 */
+  function chooseLayout() {
+    return viewportEl.clientWidth >= viewportEl.clientHeight ? 'landscape' : 'portrait';
+  }
+
+  function fitStage() {
+    const layout = chooseLayout();
+    if (layout !== app.layout) {
+      // 向きを変えても営業は止めない。ドラッグの途中なら取り消す（8.2）。
+      cancelDrag();
+      app.layout = layout;
+      stage.className = 'layout-' + layout;
+      regionCache.clear();
+      stage.innerHTML = '';
+    }
+    const size = LAYOUTS[layout];
+    app.scale = Math.min(viewportEl.clientWidth / size.w, viewportEl.clientHeight / size.h);
+    stage.style.transform = 'scale(' + app.scale + ')';
+    render();
+  }
+
+  // ---- 描く ----
+
+  /** 場所ごとに、前回描いた中身を覚えておく。同じなら描き直さない。 */
+  const regionCache = new Map();
+  let skeletonKey = null;
+
+  function render() {
+    if (!app.layout) return;
+    const key = app.screen === 'game' ? 'game-' + app.layout : app.screen;
+    if (key !== skeletonKey) {
+      stage.innerHTML = app.screen === 'game' ? gameSkeleton(app.layout) : '<div data-region="screen"></div>';
+      regionCache.clear();
+      skeletonKey = key;
+    }
+    const regions = app.screen === 'game' ? gameRegions() : { screen: renderScreen() };
+    Object.keys(regions).forEach((name) => setRegion(name, regions[name]));
+  }
+
+  function setRegion(name, html) {
+    if (regionCache.get(name) === html) return;
+    const el = stage.querySelector('[data-region="' + name + '"]');
+    if (!el) return;
+    el.innerHTML = html;
+    regionCache.set(name, html);
+  }
+
+  /** 営業画面以外の画面（基本設計 6.1）。 */
+  function renderScreen() {
+    return '<div class="screen">'
+      + '<h1 class="overlay-title">ニンニク入れますか？</h1>'
+      + '<button class="btn btn-primary" data-tap="start">スタート</button>'
+      + '</div>';
+  }
+
+  /** 営業画面の骨組み。縦と横で並べ方が違う（8.2）。 */
+  function gameSkeleton(layout) {
+    if (layout === 'portrait') {
+      return '<div class="game">'
+        + '<div data-region="topbar"></div>'
+        + '<div data-region="notices"></div>'
+        + '<div data-region="seats"></div>'
+        + '<div class="kitchen"><div data-region="pot"></div>'
+        + '<div class="bench"><div data-region="benchHead"></div><div data-region="bowls"></div></div></div>'
+        + '<div data-region="callbar"></div>'
+        + '<div data-region="ingredients"></div>'
+        + '</div><div data-region="overlay"></div>';
+    }
+    return '<div class="game">'
+      + '<div data-region="seats"></div>'
+      + '<div class="middle"><div data-region="pot"></div>'
+      + '<div class="bench"><div data-region="benchHead"></div><div data-region="bowls"></div><div data-region="callbar"></div></div></div>'
+      + '<div class="right"><div data-region="topbar"></div><div data-region="notices"></div><div data-region="ingredients"></div></div>'
+      + '</div><div data-region="overlay"></div>';
+  }
+
+  function gameRegions() {
+    return {
+      topbar: renderTopbar(),
+      notices: renderNotices(),
+      seats: renderSeats(),
+      pot: renderPot(),
+      benchHead: renderBenchHead(),
+      bowls: renderBowls(),
+      callbar: renderCallbar(),
+      ingredients: renderIngredients(),
+      overlay: renderOverlay(),
+    };
+  }
+
+  function renderTopbar() {
+    const state = app.state;
+    let dots = '';
+    for (let i = 0; i < 3; i++) {
+      dots += '<span class="out-dot' + (i < state.outs ? ' on' : '') + '"></span>';
+    }
+    return '<div class="topbar">'
+      + '<div class="score"><span class="score-label">スコア</span><span class="score-value">' + formatScore(state.score) + '</span></div>'
+      + '<div class="outs" aria-label="アウト ' + state.outs + '"><span class="outs-label">アウト</span>' + dots + '</div>'
+      + '<button class="round-btn" aria-label="一時停止" data-tap="pause">'
+      + '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="3" y="2" width="4" height="14" rx="1" fill="#F6EBD3"></rect><rect x="11" y="2" width="4" height="14" rx="1" fill="#F6EBD3"></rect></svg>'
+      + '</button></div>';
+  }
+
+  function renderNotices() {
+    return '<div class="notices"><div class="notice-stack">'
+      + app.notices.map((n) => '<span class="notice ' + n.tone + '">' + escapeHtml(n.text) + '</span>').join('')
+      + '</div></div>';
+  }
+
+  /** 席6つ。左の列が席1〜3、右の列が席4〜6（8.2）。 */
+  function renderSeats() {
+    const seats = app.state.seats;
+    const column = (from) => '<div class="seat-col">' + seats.slice(from, from + 3).map(renderSeat).join('') + '</div>';
+    return '<div class="seats">' + column(0) + column(3) + '</div>';
+  }
+
+  function renderSeat(seat) {
+    return '<div class="seat-empty">席' + seat.no + '　空席</div>';
+  }
+
+  function trashIcon() {
+    return '<svg width="12" height="14" viewBox="0 0 12 14" aria-hidden="true"><path d="M1 3 H11 M4 3 V1 H8 V3 M2.5 3 L3.2 13 H8.8 L9.5 3" fill="none" stroke="#E3E7E9" stroke-width="1.4"></path></svg>';
+  }
+
+  function renderPot() {
+    return '<div class="pot">'
+      + '<div class="panel-head"><span class="pot-title">鍋</span>'
+      + '<button class="trash" aria-label="鍋のゴミ箱" data-drop="pot-trash">' + trashIcon() + 'ゴミ箱</button></div>'
+      + '<div class="pot-water">' + app.state.zarus.map(renderZaru).join('') + '</div></div>';
+  }
+
+  function renderZaru(zaru) {
+    return '<div class="zaru"></div>';
+  }
+
+  function renderBenchHead() {
+    return '<div class="panel-head"><div class="bench-head-left"><span class="bench-title">作業台</span></div>'
+      + '<button class="trash" aria-label="作業台のゴミ箱" data-drop="bench-trash">' + trashIcon() + 'ゴミ箱</button></div>';
+  }
+
+  function renderBowls() {
+    return '<div class="bowls">' + app.state.bowls.map(renderBowl).join('') + '</div>';
+  }
+
+  function bowlWidth() {
+    return app.layout === 'portrait' ? 74 : 66;
+  }
+
+  function renderBowl(bowl) {
+    return '<div class="bowl-slot" data-drop="bowl" data-no="' + bowl.no + '">'
+      + window.drawBowl({ w: bowlWidth(), soup: 'false' })
+      + '<span class="bowl-tag empty">空の丼</span></div>';
+  }
+
+  function renderCallbar() {
+    return '<div class="callbar inactive"><span class="call-empty">麺を入れた丼を選ぶと、コールが出ます</span></div>';
+  }
+
+  /** 具材のボタン。ヤサイ・ニンニク・アブラは量ごと、ほかにカラメとトッピング3種（基本設計 6.2）。 */
+  function renderIngredients() {
+    const portrait = app.layout === 'portrait';
+    let html = '<div class="ingredients">';
+    INGREDIENTS.filter((ingredient) => ingredient.call).forEach((ingredient) => {
+      const label = '<span class="ing-label" style="color:' + ingredient.color + '">' + icon(ingredient.icon, 16) + ingredient.name + '</span>';
+      const buttons = CALL_AMOUNTS.map((amount) => ingredientButton(ingredient, amount, AMOUNT_NAMES[amount])).join('');
+      html += portrait ? label + buttons : label + '<div class="ing-row">' + buttons + '</div>';
+    });
+    const extras = INGREDIENTS.filter((ingredient) => !ingredient.call)
+      .map((ingredient) => ingredientButton(ingredient, 'ARI', icon(ingredient.icon, 15) + ingredient.name)).join('');
+    const extraLabel = '<span class="ing-label" style="color:#E6C9A8">その他</span>';
+    html += portrait ? extraLabel + extras : extraLabel + '<div class="ing-row">' + extras + '</div>';
+    return html + '</div>';
+  }
+
+  function ingredientButton(ingredient, amount, inner) {
+    const drag = app.drag;
+    const active = drag && drag.kind === 'ingredient' && drag.data.ingredient === ingredient.key && drag.data.amount === amount;
+    const cls = 'ing-btn' + (ingredient.cls ? ' extra ' + ingredient.cls : '') + (active ? ' active' : '');
+    return '<button class="' + cls + '" data-drag="ingredient" data-ingredient="' + ingredient.key + '" data-amount="' + amount + '"'
+      + ' aria-label="' + ingredient.name + (ingredient.call ? AMOUNT_NAMES[amount] : '') + '。丼へドラッグして入れる">' + inner + '</button>';
+  }
+
+  /** カウントダウン、一時停止、通信切断は、営業画面の上に重ねて出す（8.7）。ストーリーごとに足す。 */
+  function renderOverlay() {
+    if (app.connectionLost) {
+      return '<div class="overlay"><p class="overlay-title">通信が切れました</p><p class="overlay-text">つながるまで待っています</p></div>';
+    }
+    return '';
+  }
+
+  // ---- 押す・ドラッグする（基本設計 6.3、詳細設計 8.6） ----
+
+  /** 押したときの操作。data-tap の値で決まる。 */
+  const TAPS = {
+    start: () => startGame(),
+  };
+
+  /**
+   * ドラッグできるもの。data-drag の値で決まる。
+   * label: 指の下に付ける札。drop: 離した所（data-drop のある要素の data-* か null）での操作。
+   */
+  const DRAGS = {
+    ingredient: {
+      label: (data) => ingredientOf(data.ingredient).name + (ingredientOf(data.ingredient).call ? AMOUNT_NAMES[data.amount] : ''),
+      drop: (data, target) => {
+        // NIN-43 で作る
+      },
+    },
+  };
+
+  stage.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || app.press) return;
+    const el = event.target.closest('[data-tap],[data-drag]');
+    if (!el) return;
+    event.preventDefault();
+    app.press = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      tap: el.dataset.tap || null,
+      kind: el.dataset.drag || null,
+      data: Object.assign({}, el.dataset),
+    };
+  });
+
+  window.addEventListener('pointermove', (event) => {
+    const press = app.press;
+    if (!press || event.pointerId !== press.pointerId) return;
+    if (!app.drag) {
+      const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+      if (!press.kind || moved < DRAG_THRESHOLD_PX || !DRAGS[press.kind]) return;
+      startDrag(press);
+    }
+    moveDrag(event.clientX, event.clientY);
+  });
+
+  window.addEventListener('pointerup', (event) => {
+    const press = app.press;
+    if (!press || event.pointerId !== press.pointerId) return;
+    app.press = null;
+    if (app.drag) {
+      finishDrag(event.clientX, event.clientY);
+    } else if (press.tap && TAPS[press.tap]) {
+      TAPS[press.tap](press.data);
+    }
+  });
+
+  window.addEventListener('pointercancel', (event) => {
+    if (app.press && event.pointerId === app.press.pointerId) {
+      cancelDrag();
+    }
+  });
+
+  function startDrag(press) {
+    const spec = DRAGS[press.kind];
+    const ghost = document.createElement('div');
+    ghost.className = 'drag-ghost';
+    ghost.textContent = spec.label(press.data);
+    document.body.appendChild(ghost);
+    app.drag = { kind: press.kind, data: press.data, ghost, hover: null };
+    render();
+  }
+
+  function moveDrag(x, y) {
+    const drag = app.drag;
+    const rect = drag.ghost.getBoundingClientRect();
+    // 札は指の少し上に出し、指で隠れないようにする
+    drag.ghost.style.transform = 'translate(' + (x - rect.width / 2) + 'px,' + (y - 30 * app.scale - rect.height) + 'px) scale(' + app.scale + ')';
+    const target = dropTargetAt(x, y);
+    const key = target ? JSON.stringify(target) : null;
+    if (key !== drag.hoverKey) {
+      drag.hover = target;
+      drag.hoverKey = key;
+      render();
+    }
+  }
+
+  /** 離した所の data-drop の要素。何もない所なら null。 */
+  function dropTargetAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const target = el && el.closest('[data-drop]');
+    return target && stage.contains(target) ? Object.assign({}, target.dataset) : null;
+  }
+
+  /** 何もない所で離したら、元の場所に戻り、何も起きない（基本設計 6.3）。 */
+  function finishDrag(x, y) {
+    const drag = app.drag;
+    const target = dropTargetAt(x, y);
+    endDrag();
+    if (target) {
+      DRAGS[drag.kind].drop(drag.data, target);
+    }
+  }
+
+  function cancelDrag() {
+    app.press = null;
+    endDrag();
+  }
+
+  function endDrag() {
+    if (!app.drag) return;
+    app.drag.ghost.remove();
+    app.drag = null;
+    render();
+  }
+
+  /** ドラッグ中、指の下にある行き先か。行き先の枠を強調するのに使う。 */
+  function isHover(drop, attr, value) {
+    const hover = app.drag && app.drag.hover;
+    return !!hover && hover.drop === drop && (attr === undefined || hover[attr] === String(value));
+  }
+
+  // ---- 開発用の時計の操作（手動の時計のときだけ） ----
+
+  function updateDevPanel() {
+    const manual = app.state && app.state.clock === 'MANUAL' && app.gameId;
+    devPanel.hidden = !manual;
+    if (manual && !devPanel.firstChild) {
+      devPanel.innerHTML = '<span>手動の時計</span>'
+        + [100, 1000, 5000].map((ms) => '<button type="button" data-ms="' + ms + '">+' + (ms / 1000) + '秒</button>').join('');
+    }
+  }
+
+  devPanel.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-ms]');
+    if (button) act('POST', '/advance', { ms: Number(button.dataset.ms) });
+  });
+
+  // ---- 始める ----
+
+  window.addEventListener('resize', fitStage);
+  setInterval(() => {
+    if (app.screen === 'game' && app.state && app.state.clock === 'REAL') render();
+  }, REDRAW_INTERVAL_MS);
+  fitStage();
+
+  // 開発やテストで使う（画面の動きには使わない）
+  window.ninniku = { app };
+})();
