@@ -6,11 +6,11 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 /** テスト用の時計。tick で好きなだけ進める。 */
-final class MutableClock extends Clock {
+public final class MutableClock extends Clock {
 
 	private Instant now = Instant.parse("2026-12-22T12:00:00Z");
 
-	void tick(long ms) {
+	public void tick(long ms) {
 		now = now.plusMillis(ms);
 	}
 

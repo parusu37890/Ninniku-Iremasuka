@@ -1,0 +1,235 @@
+package io.github.parusu37890.ninniku.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import io.github.parusu37890.ninniku.domain.ClockType;
+import io.github.parusu37890.ninniku.domain.MutableClock;
+import io.github.parusu37890.ninniku.domain.PauseReason;
+import io.github.parusu37890.ninniku.domain.Phase;
+import io.github.parusu37890.ninniku.domain.RuleViolation;
+import io.github.parusu37890.ninniku.domain.TestRules;
+import io.github.parusu37890.ninniku.dto.request.StartGameRequest;
+import io.github.parusu37890.ninniku.dto.response.GameStateResponse;
+import io.github.parusu37890.ninniku.repository.InMemoryGameRepository;
+
+/** 営業を探して、時間を進めてから操作を渡す（詳細設計 5.2・6.3・9章）。 */
+class GameServiceTest {
+
+	private final MutableClock clock = new MutableClock();
+	private final InMemoryGameRepository repository = new InMemoryGameRepository();
+	private final GameService service = new GameService(repository, TestRules.defaults(), clock);
+
+	private static void assertViolation(Runnable action, RuleViolation.Code code) {
+		assertThatThrownBy(action::run)
+				.isInstanceOfSatisfying(RuleViolation.class, violation -> assertThat(violation.code()).isEqualTo(code));
+	}
+
+	@Nested
+	@DisplayName("営業を始める")
+	class Start {
+
+		@Test
+		@DisplayName("カウントダウンの3秒から始まる")
+		void startsWithCountdown() {
+			GameStateResponse state = service.start(ClockType.MANUAL, 42L);
+
+			assertThat(state.phase()).isEqualTo(Phase.COUNTDOWN);
+			assertThat(state.countdownRemainingMs()).isEqualTo(3_000);
+		}
+
+		@Test
+		@DisplayName("指定した時計の種類とシードを返す")
+		void keepsClockAndSeed() {
+			GameStateResponse state = service.start(ClockType.MANUAL, 42L);
+
+			assertThat(state.clock()).isEqualTo(ClockType.MANUAL);
+			assertThat(state.seed()).isEqualTo(42L);
+		}
+
+		@Test
+		@DisplayName("時計の種類を省略したら実時間にする")
+		void realByDefault() {
+			assertThat(service.start(null, 1L).clock()).isEqualTo(ClockType.REAL);
+		}
+
+		@Test
+		@DisplayName("シードを省略したら、0〜2^53−1 の中からサーバーが選ぶ")
+		void chooseSeed() {
+			assertThat(service.start(null, null).seed()).isBetween(0L, StartGameRequest.MAX_SEED);
+		}
+
+		@Test
+		@DisplayName("営業を始めるたびに別の gameId を振る")
+		void newIdEachTime() {
+			assertThat(service.start(null, 1L).gameId()).isNotEqualTo(service.start(null, 1L).gameId());
+		}
+
+		@Test
+		@DisplayName("始めた営業は gameId で見つかる")
+		void savesGame() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			assertThat(repository.findById(id)).isPresent();
+		}
+
+		@Test
+		@DisplayName("返事の出来事は null")
+		void noEventsInResponse() {
+			assertThat(service.start(ClockType.MANUAL, 42L).events()).isNull();
+		}
+	}
+
+	@Nested
+	@DisplayName("営業を探す")
+	class Find {
+
+		@Test
+		@DisplayName("ない営業を取ろうとしたら GameNotFoundException")
+		void notFound() {
+			assertThatThrownBy(() -> service.get("no-such-game", 0)).isInstanceOf(GameNotFoundException.class);
+		}
+
+		@Test
+		@DisplayName("ない営業を操作しようとしても GameNotFoundException")
+		void notFoundOnOperation() {
+			assertThatThrownBy(() -> service.boil("no-such-game", 1)).isInstanceOf(GameNotFoundException.class);
+		}
+
+		@Test
+		@DisplayName("問い合わせが来るたびに、使われた時刻を記録する")
+		void touches() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			clock.tick(60_000);
+
+			service.get(id, 0);
+
+			assertThat(repository.findById(id).orElseThrow().lastAccessedAt()).isEqualTo(clock.instant());
+		}
+	}
+
+	@Nested
+	@DisplayName("時間を進める")
+	class Time {
+
+		@Test
+		@DisplayName("実時間の営業は、状態を取ると前回からの経過時間ぶん進む")
+		void realClockCatchesUp() {
+			String id = service.start(ClockType.REAL, 42L).gameId();
+			clock.tick(1_000);
+
+			assertThat(service.get(id, 0).countdownRemainingMs()).isEqualTo(2_000);
+		}
+
+		@Test
+		@DisplayName("実時間の営業で操作を断っても、時間は進む")
+		void timeAdvancesEvenIfRejected() {
+			String id = service.start(ClockType.REAL, 42L).gameId();
+			clock.tick(1_500);
+
+			assertViolation(() -> service.boil(id, 1), RuleViolation.Code.NOT_RUNNING);
+
+			assertThat(service.get(id, 0).countdownRemainingMs()).isEqualTo(1_500);
+		}
+
+		@Test
+		@DisplayName("実時間の営業で2秒あいたら、通信の切断で一時停止する")
+		void disconnects() {
+			String id = service.start(ClockType.REAL, 42L).gameId();
+			clock.tick(2_000);
+
+			GameStateResponse state = service.get(id, 0);
+
+			assertThat(state.phase()).isEqualTo(Phase.PAUSED);
+			assertThat(state.pauseReason()).isEqualTo(PauseReason.DISCONNECTED);
+		}
+
+		@Test
+		@DisplayName("手動の時計の営業は、実時間がたっても進まない")
+		void manualClockDoesNotCatchUp() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			clock.tick(1_000);
+
+			assertThat(service.get(id, 0).countdownRemainingMs()).isEqualTo(3_000);
+		}
+
+		@Test
+		@DisplayName("手動の時計の営業は、時間を進める操作で進む")
+		void advanceManually() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			assertThat(service.advance(id, 1_200).countdownRemainingMs()).isEqualTo(1_800);
+		}
+
+		@Test
+		@DisplayName("実時間の営業で時間を進める操作をしたら CLOCK_NOT_MANUAL")
+		void advanceRealClock() {
+			String id = service.start(ClockType.REAL, 42L).gameId();
+
+			assertViolation(() -> service.advance(id, 100), RuleViolation.Code.CLOCK_NOT_MANUAL);
+		}
+	}
+
+	@Nested
+	@DisplayName("状態と出来事")
+	class StateAndEvents {
+
+		@Test
+		@DisplayName("状態を取ると、番号が since より大きい出来事を返す")
+		void eventsSince() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.advance(id, 3_000);
+
+			assertThat(service.get(id, 0).events()).hasSize(1);
+			assertThat(service.get(id, 1).events()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("操作の返事の出来事は null")
+		void operationHasNoEvents() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			assertThat(service.advance(id, 3_000).events()).isNull();
+		}
+
+		@Test
+		@DisplayName("一時停止すると、理由を返す")
+		void pause() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			assertThat(service.pause(id, PauseReason.MANUAL).pauseReason()).isEqualTo(PauseReason.MANUAL);
+		}
+
+		@Test
+		@DisplayName("再開すると、カウントダウンに戻る")
+		void resume() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.pause(id, PauseReason.MANUAL);
+
+			assertThat(service.resume(id).phase()).isEqualTo(Phase.COUNTDOWN);
+		}
+
+		@Test
+		@DisplayName("ゆで始めると、ざるがゆで中になる")
+		void boil() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.advance(id, 3_000);
+
+			assertThat(service.boil(id, 2).zarus().get(1).boilRemainingMs()).isEqualTo(20_000);
+		}
+
+		@Test
+		@DisplayName("ざるの麺を捨てると、ざるが空になる")
+		void discardNoodle() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.advance(id, 3_000);
+			service.boil(id, 2);
+
+			assertThat(service.discardNoodle(id, 2).zarus().get(1).noodleId()).isNull();
+		}
+	}
+}

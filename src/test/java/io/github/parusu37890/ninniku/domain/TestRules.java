@@ -1,12 +1,12 @@
 package io.github.parusu37890.ninniku.domain;
 
 /** テストで使う GameRules。値は詳細設計 11章の初期値と同じ。 */
-final class TestRules {
+public final class TestRules {
 
 	private TestRules() {
 	}
 
-	static GameRules defaults() {
+	public static GameRules defaults() {
 		return new GameRules(
 				100, 5, 75, 50,
 				20_000, 15_000, 30_000,
