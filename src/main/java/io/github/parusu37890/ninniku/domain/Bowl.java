@@ -21,10 +21,16 @@ public final class Bowl {
 		this.no = no;
 	}
 
-	/** 麺を入れて、客にひも付ける。 */
+	/** 麺を入れる。客を選んでいなければ（customerId が null）客なしの丼になる。 */
 	void plate(String noodleId, String customerId) {
-		this.state = BowlState.ASSIGNED;
+		this.state = customerId == null ? BowlState.UNASSIGNED : BowlState.ASSIGNED;
 		this.noodleId = noodleId;
+		this.customerId = customerId;
+	}
+
+	/** 客なしの丼を客にひも付ける。 */
+	void assign(String customerId) {
+		this.state = BowlState.ASSIGNED;
 		this.customerId = customerId;
 	}
 

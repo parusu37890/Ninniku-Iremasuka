@@ -204,9 +204,11 @@ public final class Game {
 	/**
 	 * 麺を丼に入れて、客にひも付ける（詳細設計 4.2 の「麺を丼に入れる」）。
 	 * ゆで上がりと伸び中のどちらの麺も入れられ、入れた時点で伸びの減点は止まる。
+	 * customerId が null なら、客を選ばずに入れて客なし（UNASSIGNED）の丼にする（NIN-64）。
 	 *
 	 * @throws RuleViolation 営業中でない。ルールは ZARU_EMPTY → NOT_BOILED → BOWL_IN_USE →
-	 *                       CUSTOMER_NOT_SEATED → ALREADY_HAS_BOWL の順に調べる（5.2）
+	 *                       CUSTOMER_NOT_SEATED → ALREADY_HAS_BOWL の順に調べる（5.2）。客を調べるのは
+	 *                       customerId があるときだけ
 	 */
 	public void plate(int zaruNo, int bowlNo, String customerId) {
 		Zaru zaru = zaru(zaruNo);
@@ -221,12 +223,38 @@ public final class Game {
 		if (bowl.state() != BowlState.EMPTY) {
 			throw new RuleViolation(RuleViolation.Code.BOWL_IN_USE);
 		}
+		if (customerId != null) {
+			requireFreeCustomer(customerId);
+		}
+		bowl.plate(zaru.noodleId(), customerId);
+		zaru.empty();
+	}
+
+	/**
+	 * 客なしの丼を、席の客にひも付ける（詳細設計 4.2 の「丼を客にひも付ける」、NIN-64）。
+	 *
+	 * @throws RuleViolation 営業中でない。ルールは NO_NOODLES → BOWL_ASSIGNED → CUSTOMER_NOT_SEATED →
+	 *                       ALREADY_HAS_BOWL の順に調べる（5.2）
+	 */
+	public void assignBowl(int bowlNo, String customerId) {
+		Bowl bowl = bowl(bowlNo);
+		requireRunning();
+		if (bowl.state() == BowlState.EMPTY) {
+			throw new RuleViolation(RuleViolation.Code.NO_NOODLES);
+		}
+		if (bowl.state() != BowlState.UNASSIGNED) {
+			throw new RuleViolation(RuleViolation.Code.BOWL_ASSIGNED);
+		}
+		requireFreeCustomer(customerId);
+		bowl.assign(customerId);
+	}
+
+	/** 席にいて、まだ丼を持っていない客か調べる（CUSTOMER_NOT_SEATED → ALREADY_HAS_BOWL）。 */
+	private void requireFreeCustomer(String customerId) {
 		requireSeated(customerId);
 		if (bowlOf(customerId) != null) {
 			throw new RuleViolation(RuleViolation.Code.ALREADY_HAS_BOWL);
 		}
-		bowl.plate(zaru.noodleId(), customerId);
-		zaru.empty();
 	}
 
 	/**
@@ -234,7 +262,8 @@ public final class Game {
 	 * 入っていない具材に NASHI を送っても何もしない（5.4）。
 	 *
 	 * @throws IllegalArgumentException 具材に合わない量
-	 * @throws RuleViolation            営業中でない、または麺が入っていない丼（NO_NOODLES。NASHI でも断る）
+	 * @throws RuleViolation            営業中でない、麺が入っていない丼（NO_NOODLES）、客なしの丼（NO_CUSTOMER）。
+	 *                                  どちらも NASHI でも断る
 	 */
 	public void putIngredient(int bowlNo, Ingredient ingredient, Amount amount) {
 		Bowl bowl = bowl(bowlNo);
@@ -245,6 +274,9 @@ public final class Game {
 		if (bowl.state() == BowlState.EMPTY) {
 			throw new RuleViolation(RuleViolation.Code.NO_NOODLES);
 		}
+		if (bowl.state() == BowlState.UNASSIGNED) {
+			throw new RuleViolation(RuleViolation.Code.NO_CUSTOMER);
+		}
 		bowl.put(ingredient, amount);
 	}
 
@@ -254,13 +286,16 @@ public final class Game {
 	 * どちらでも客はすぐ帰り、丼は空の丼に替わる。丼にひも付いていた別の客は席に残り、
 	 * 受け取った客が持っていた別の丼は「退店」になる。
 	 *
-	 * @throws RuleViolation 営業中でない。ルールは NO_NOODLES → CUSTOMER_NOT_SEATED の順に調べる（5.2）
+	 * @throws RuleViolation 営業中でない。ルールは NO_NOODLES → NO_CUSTOMER → CUSTOMER_NOT_SEATED の順に調べる（5.2）
 	 */
 	public void serve(int bowlNo, String customerId) {
 		Bowl bowl = bowl(bowlNo);
 		requireRunning();
 		if (bowl.state() == BowlState.EMPTY) {
 			throw new RuleViolation(RuleViolation.Code.NO_NOODLES);
+		}
+		if (bowl.state() == BowlState.UNASSIGNED) {
+			throw new RuleViolation(RuleViolation.Code.NO_CUSTOMER);
 		}
 		int seatNo = requireSeated(customerId);
 		Customer customer = seats[seatNo - 1];

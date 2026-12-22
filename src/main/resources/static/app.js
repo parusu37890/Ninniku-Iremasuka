@@ -476,7 +476,7 @@
     const items = [
       ['客', 'お客さんが空いている席に座ります。注文票には「小」とトッピングだけが書いてあります。'],
       ['ゆでる', '空のざるを押すと麺をゆでます（20秒）。「取れる」になったら食べごろです。'],
-      ['盛る', '注文票を選んでから、ざるを丼へスワイプ。麺を入れるとコール（ヤサイ・ニンニク・アブラ・カラメ）が出ます。'],
+      ['盛る', 'ざるを丼へスワイプして注文票を押すと、お客さんが決まってコール（ヤサイ・ニンニク・アブラ・カラメ）が出ます。先に注文票を押してからでもかまいません。'],
       ['具材', '具材のボタンを丼へスワイプ。コールの欄は、合っていれば緑、違えば赤。赤い枠を押すと外せます。'],
       ['出す', '丼をお客さんの席へスワイプ。正解は +100、誤提供は −50 で、どちらでもすぐ帰ります。'],
       ['失点', '麺はゆで上がりから15秒を過ぎると1秒ごとに −5。鍋のゴミ箱へ捨てられます。'],
@@ -551,7 +551,28 @@
     return '<div class="seats">' + column(0) + column(3) + '</div>';
   }
 
-  /** 注文票（8.3）。注文票には「小」とトッピングだけを出し、コールは出さない（2章）。 */
+  /**
+   * 麺を入れてコールが分かった注文票の中身（8.3、NIN-63）。
+   * 1段目に「小」とトッピングの絵、その下にコール（ヤサイ・ニンニク・アブラ・カラメ）を「絵＋量」で2列に並べる。
+   * 頼まれていないカラメは出さない。合っているかの色は付けない（判定はコールの欄で見る）。
+   */
+  function renderTicketCall(customer) {
+    const order = customer.order;
+    const toppings = INGREDIENTS.filter((ingredient) => ingredient.topping && order[ingredient.key]);
+    const toppingIcons = toppings.length
+      ? toppings.map((ingredient) => icon(ingredient.icon, 14)).join('')
+      : '<span class="no-topping">トッピングなし</span>';
+    const calls = INGREDIENTS.filter((ingredient) => !ingredient.topping && order[ingredient.key]).map((ingredient) => {
+      const amount = order[ingredient.key];
+      const text = ingredient.call ? AMOUNT_NAMES[amount] : ingredient.name;
+      return '<div class="tcall">' + icon(ingredient.icon, 13) + amountText(ingredient.call ? amount : null, text) + '</div>';
+    }).join('');
+    return '<div class="ticket-body called">'
+      + '<div class="ticket-top"><span class="size small">小</span><span class="topping-icons">' + toppingIcons + '</span></div>'
+      + '<div class="ticket-calls">' + calls + '</div></div>';
+  }
+
+  /** 注文票（8.3）。麺を入れるまでは「小」とトッピングだけを出し、麺を入れたらコールも出す（2章、NIN-63）。 */
   function renderSeat(seat) {
     const customer = seat.customer;
     if (!customer) {
@@ -569,8 +590,16 @@
       ? toppings.map((ingredient) => '<div class="topping">' + icon(ingredient.icon, app.layout === 'portrait' ? 16 : 18)
         + '<span>' + ingredient.name + '</span></div>').join('')
       : '<span class="no-topping">' + (app.layout === 'portrait' ? 'トッピングなし' : 'なし') + '</span>';
+    const called = bowlOfCustomer(customer.id) !== null;
+    const callText = called
+      ? '、コール ' + INGREDIENTS.filter((ingredient) => !ingredient.topping && customer.order[ingredient.key])
+        .map((ingredient) => ingredient.name + (ingredient.call ? AMOUNT_NAMES[customer.order[ingredient.key]] : '')).join(' ')
+      : '';
     const label = '席' + seat.no + '、' + (overdue ? '提供期限を' + timeText.replace('超過 ', '') + '超過' : '残り' + timeText)
-      + '、ラーメン小、トッピング ' + (toppings.length ? toppings.map((ingredient) => ingredient.name).join(' ') : 'なし');
+      + '、ラーメン小、トッピング ' + (toppings.length ? toppings.map((ingredient) => ingredient.name).join(' ') : 'なし') + callText;
+    const body = called
+      ? renderTicketCall(customer)
+      : '<div class="ticket-body"><span class="size">小</span><div class="toppings">' + toppingHtml + '</div></div>';
     const cls = 'ticket'
       + (app.selectedCustomerId === customer.id ? ' selected' : '')
       + (isDragging('bowl') && isHover('seat', 'customer', customer.id) ? ' drop-hover' : '');
@@ -579,7 +608,7 @@
       + '<div class="ticket-head"><span class="seat-no">席' + seat.no + '</span>'
       + '<div class="bar' + (overdue ? ' over' : '') + '"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div>'
       + '<span class="time' + (overdue ? ' over' : '') + '">' + timeText + '</span></div>'
-      + '<div class="ticket-body"><span class="size">小</span><div class="toppings">' + toppingHtml + '</div></div>'
+      + body
       + '</div>';
   }
 
@@ -734,6 +763,9 @@
       const seatNo = seat ? seat.no : '?';
       tag = '<span class="bowl-tag' + (selected ? ' sel' : '') + '">席' + seatNo + '</span>';
       label = '丼' + bowl.no + '、席' + seatNo + 'のお客さんの丼';
+    } else if (bowl.state === 'UNASSIGNED') {
+      tag = '<span class="bowl-tag unassigned' + (selected ? ' sel' : '') + '">席？</span>';
+      label = '丼' + bowl.no + '、お客さんが決まっていない丼。注文票を押すと決まる';
     } else if (bowl.state === 'ABANDONED') {
       shade = '<div class="shade"></div>';
       tag = '<span class="bowl-tag gone">退店</span>';
@@ -767,7 +799,11 @@
   function renderCallbar() {
     const call = callTarget();
     if (!call) {
-      return '<div class="callbar inactive"><span class="call-empty">注文票を選んで、麺を丼に入れるとコールが出ます</span></div>';
+      const bowl = selectedBowl();
+      const text = bowl && bowl.state === 'UNASSIGNED'
+        ? '注文票を押すと、この丼のお客さんが決まってコールが出ます'
+        : '麺を丼に入れて注文票を押すと、コールが出ます';
+      return '<div class="callbar inactive"><span class="call-empty">' + text + '</span></div>';
     }
     let head = '';
     if (app.layout === 'portrait') {
@@ -892,12 +928,37 @@
     title: () => showScreen('title'),
   };
 
-  /** 注文票を選ぶ。その客が丼を持っていれば、コールの欄もその丼に切り替える（8.5）。 */
-  function selectCustomer(customerId) {
+  /**
+   * 注文票を選ぶ。その客が丼を持っていれば、コールの欄もその丼に切り替える（8.5）。
+   * 客がまだ丼を持っておらず、客なしの丼があれば、その丼を客にひも付ける（NIN-64）。
+   * ひも付ける丼は、選んでいる客なしの丼。選んでいなければ、客なしの丼が1つだけのときのその丼。
+   */
+  async function selectCustomer(customerId) {
     app.selectedCustomerId = customerId;
     const bowl = bowlOfCustomer(customerId);
-    if (bowl) app.selectedBowlNo = bowl.no;
+    if (bowl) {
+      app.selectedBowlNo = bowl.no;
+      render();
+      return;
+    }
+    const target = unassignedBowlToAssign();
+    if (!target) {
+      render();
+      return;
+    }
+    const ok = await act('POST', '/bowls/' + target.no + '/assign', { customerId });
+    if (ok) {
+      app.selectedBowlNo = target.no;
+    }
     render();
+  }
+
+  /** 注文票を押したときにひも付ける客なしの丼。なければ null。 */
+  function unassignedBowlToAssign() {
+    const selected = selectedBowl();
+    if (selected && selected.state === 'UNASSIGNED') return selected;
+    const unassigned = app.state.bowls.filter((bowl) => bowl.state === 'UNASSIGNED');
+    return unassigned.length === 1 ? unassigned[0] : null;
   }
 
   /** 丼を選ぶ。コールの欄がその丼に切り替わる。 */
@@ -905,18 +966,20 @@
     app.selectedBowlNo = no;
     const bowl = selectedBowl();
     if (bowl && bowl.state === 'ASSIGNED') app.selectedCustomerId = bowl.customerId;
+    if (bowl && bowl.state === 'UNASSIGNED') app.selectedCustomerId = null;
     render();
   }
 
-  /** 麺を丼に入れる。注文票を選んでいなければ API を呼ばず、ざるを元に戻す（8.6）。 */
+  /**
+   * 麺を丼に入れる（8.6）。注文票を選んでいて、その客がまだ丼を持っていなければ、その客にひも付ける。
+   * そうでなければ客を選ばずに入れ、あとで注文票を押して客を選ぶ（NIN-64）。
+   */
   async function plate(zaruNo, bowlNo) {
-    if (!app.selectedCustomerId) {
-      notify('先に注文票を選んでください', 'info');
-      render();
-      return;
-    }
-    const ok = await act('POST', '/zarus/' + zaruNo + '/plate', { bowl: bowlNo, customerId: app.selectedCustomerId });
+    const customerId = app.selectedCustomerId && !bowlOfCustomer(app.selectedCustomerId) ? app.selectedCustomerId : null;
+    const body = customerId ? { bowl: bowlNo, customerId } : { bowl: bowlNo };
+    const ok = await act('POST', '/zarus/' + zaruNo + '/plate', body);
     if (ok) {
+      if (!customerId) app.selectedCustomerId = null;
       app.selectedBowlNo = bowlNo;
       render();
     }
@@ -957,6 +1020,7 @@
       const seat = findSeatOf(bowl.customerId);
       return '丼' + no + '（席' + (seat ? seat.no : '?') + '）';
     }
+    if (bowl && bowl.state === 'UNASSIGNED') return '丼' + no + '（席？）';
     return '丼' + no + '（退店）';
   }
 

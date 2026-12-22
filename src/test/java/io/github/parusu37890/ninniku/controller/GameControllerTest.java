@@ -303,6 +303,18 @@ class GameControllerTest {
 		}
 
 		@Test
+		@DisplayName("customerId を省くと、客を選ばずに麺を入れる（null を渡す）")
+		void plateWithoutCustomer() throws Exception {
+			given(gameService.plate(ID, 1, 3, null)).willReturn(state());
+
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"bowl\":3}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).plate(ID, 1, 3, null);
+		}
+
+		@Test
 		@DisplayName("客 ID の形でない customerId は 400 INVALID_REQUEST")
 		void plateWithBadCustomerId() throws Exception {
 			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
@@ -429,6 +441,52 @@ class GameControllerTest {
 					.andExpect(status().isOk());
 
 			verify(gameService).serve(ID, 2, "c7");
+		}
+
+		@Test
+		@DisplayName("丼を客にひも付ける番号と客の ID を渡す")
+		void assignBowl() throws Exception {
+			given(gameService.assignBowl(ID, 2, "c7")).willReturn(state());
+
+			mvc.perform(post(GAME + "/bowls/2/assign").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"customerId\":\"c7\"}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).assignBowl(ID, 2, "c7");
+		}
+
+		@Test
+		@DisplayName("ひも付ける客の ID が欠けていたら 400 INVALID_REQUEST")
+		void assignWithoutCustomer() throws Exception {
+			mvc.perform(post(GAME + "/bowls/2/assign").contentType(MediaType.APPLICATION_JSON).content("{}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("客が決まっている丼をひも付けたら 409 BOWL_ASSIGNED と「その丼はもうお客さんが決まっています」")
+		void assignAssigned() throws Exception {
+			given(gameService.assignBowl(anyString(), anyInt(), anyString()))
+					.willThrow(new RuleViolation(RuleViolation.Code.BOWL_ASSIGNED));
+
+			mvc.perform(post(GAME + "/bowls/1/assign").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"customerId\":\"c1\"}"))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("BOWL_ASSIGNED"))
+					.andExpect(jsonPath("$.detail").value("その丼はもうお客さんが決まっています"));
+		}
+
+		@Test
+		@DisplayName("客なしの丼を提供したら 409 NO_CUSTOMER と「先にお客さんを選んでください」")
+		void serveNoCustomer() throws Exception {
+			given(gameService.serve(anyString(), anyInt(), anyString()))
+					.willThrow(new RuleViolation(RuleViolation.Code.NO_CUSTOMER));
+
+			mvc.perform(post(GAME + "/bowls/1/serve").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"customerId\":\"c1\"}"))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("NO_CUSTOMER"))
+					.andExpect(jsonPath("$.detail").value("先にお客さんを選んでください"));
 		}
 
 		@Test

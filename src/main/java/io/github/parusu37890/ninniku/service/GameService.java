@@ -102,6 +102,12 @@ public class GameService {
 		return operate(gameId, session -> session.game().putIngredient(bowlNo, ingredient, amount));
 	}
 
+	/** 客なしの丼を客にひも付ける（NIN-64）。丼の番号の範囲は営業を探す前に調べる。 */
+	public GameStateResponse assignBowl(String gameId, int bowlNo, String customerId) {
+		requireBowlNo(bowlNo, "no");
+		return operate(gameId, session -> session.game().assignBowl(bowlNo, customerId));
+	}
+
 	/** 丼を客に出す。丼の番号の範囲は営業を探す前に調べる。 */
 	public GameStateResponse serve(String gameId, int bowlNo, String customerId) {
 		requireBowlNo(bowlNo, "no");

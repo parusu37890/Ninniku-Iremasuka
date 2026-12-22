@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import io.github.parusu37890.ninniku.domain.Game;
 import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.dto.request.AdvanceRequest;
+import io.github.parusu37890.ninniku.dto.request.AssignRequest;
 import io.github.parusu37890.ninniku.dto.request.IngredientRequest;
 import io.github.parusu37890.ninniku.dto.request.PauseRequest;
 import io.github.parusu37890.ninniku.dto.request.PlateRequest;
@@ -94,6 +95,12 @@ public class GameController {
 	public GameStateResponse putIngredient(@PathVariable String gameId, @PathVariable @Min(1) int no,
 			@PathVariable Ingredient ingredient, @RequestBody @Valid IngredientRequest request) {
 		return gameService.putIngredient(gameId, no, ingredient, request.amount());
+	}
+
+	@PostMapping("/{gameId}/bowls/{no}/assign")
+	public GameStateResponse assignBowl(@PathVariable String gameId, @PathVariable @Min(1) int no,
+			@RequestBody @Valid AssignRequest request) {
+		return gameService.assignBowl(gameId, no, request.customerId());
 	}
 
 	@PostMapping("/{gameId}/bowls/{no}/serve")

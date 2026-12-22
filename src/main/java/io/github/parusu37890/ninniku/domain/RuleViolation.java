@@ -15,6 +15,8 @@ public class RuleViolation extends RuntimeException {
 		NOT_BOILED("ゆで時間が足りません"),
 		BOWL_IN_USE("丼にもう麺が入っています"),
 		NO_NOODLES("丼に麺が入っていません"),
+		NO_CUSTOMER("先にお客さんを選んでください"),
+		BOWL_ASSIGNED("その丼はもうお客さんが決まっています"),
 		CUSTOMER_NOT_SEATED("そのお客さんはもういません"),
 		ALREADY_HAS_BOWL("そのお客さんの丼はもうあります");
 

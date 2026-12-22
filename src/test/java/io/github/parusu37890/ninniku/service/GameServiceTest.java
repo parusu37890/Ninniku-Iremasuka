@@ -249,6 +249,25 @@ class GameServiceTest {
 		}
 
 		@Test
+		@DisplayName("客を選ばずに入れ、あとでひも付けると、丼が客にひも付いた状態を返す")
+		void assignsLater() {
+			String id = gameWithReadyNoodle();
+			service.plate(id, 1, 2, null);
+
+			GameStateResponse state = service.assignBowl(id, 2, "c1");
+
+			assertThat(state.bowls().get(1).state()).isEqualTo(BowlState.ASSIGNED);
+			assertThat(state.bowls().get(1).customerId()).isEqualTo("c1");
+		}
+
+		@Test
+		@DisplayName("ひも付ける丼の番号が作業台の枠の数を超えたら、営業を探す前に InvalidRequestException")
+		void assignOutOfRange() {
+			assertThatThrownBy(() -> service.assignBowl("no-such-game", 5, "c1"))
+					.isInstanceOf(InvalidRequestException.class);
+		}
+
+		@Test
 		@DisplayName("丼の番号の誤りは、営業を探すより先に調べる（ない営業でも 400）")
 		void bowlCheckedBeforeGame() {
 			assertThatThrownBy(() -> service.plate("no-such-game", 1, 5, "c1"))
