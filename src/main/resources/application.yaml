@@ -1,0 +1,22 @@
+spring:
+  application:
+    name: ninniku
+game:
+  rules:
+    base-score: 100                # 基本点
+    soggy-penalty-per-second: 5    # 伸びの減点（1秒ごと）
+    soggy-penalty-max: 75          # 伸びの減点の上限
+    wrong-serve-penalty: 50        # 誤提供の減点
+    boil-time: 20s                 # ゆで時間（小）
+    soggy-grace: 15s               # 伸びても減点しない猶予
+    auto-discard-after: 30s        # ゆで上がりから自動で捨てるまで
+    deadline-start: 90s            # 提供期限（始め）
+    deadline-min: 45s              # 提供期限（最短）
+    leave-after-overdue: 15s       # 期限切れから客が帰るまで
+    arrival-interval-start: 20s    # 来店間隔（始め）
+    arrival-interval-min: 6s       # 来店間隔（最短）
+    arrival-jitter-min: 0.7        # 来店間隔のばらつき（下限）
+    arrival-jitter-max: 1.3        # 来店間隔のばらつき（上限）
+    ramp-up-time: 5m               # 難しさが最大になるまで
+    workbench-slots: 4             # 作業台の枠の数
+    disconnect-timeout: 2s         # 通信が切れたとみなすまで

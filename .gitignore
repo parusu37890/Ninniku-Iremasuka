@@ -3,3 +3,13 @@
 
 # Claude Code の個人設定
 .claude/settings.local.json
+
+# Maven
+target/
+.mvn/wrapper/maven-wrapper.jar
+HELP.md
+
+# IDE
+.vscode/
+.idea/
+*.iml
