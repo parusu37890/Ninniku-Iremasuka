@@ -337,4 +337,60 @@ class ServeTest {
 			assertViolation(() -> game.discardBowl(1), RuleViolation.Code.NOT_RUNNING);
 		}
 	}
+
+	@Nested
+	@DisplayName("結果の内訳（受け入れ条件 12）")
+	class Result {
+
+		/**
+		 * 正しい提供1回（+100）、ざる2の麺の伸び3回（−15）、誤提供1回（−50）のあと、
+		 * 残りの客を放っておいて3アウトで終わった営業。
+		 */
+		private Game finished() {
+			Game game = gameWithTwoCustomers();
+			game.plate(1, 1, "c1");
+			fill(game, 1, CHEESE_ORDER);
+			game.serve(1, "c1");
+			game.advance(18_000);
+			game.plate(2, 2, "c2");
+			game.serve(2, "c2");
+			game.advance(300_000);
+			return game;
+		}
+
+		@Test
+		@DisplayName("3アウトで終わる")
+		void gameOver() {
+			assertThat(finished().phase()).isEqualTo(Phase.GAME_OVER);
+		}
+
+		@Test
+		@DisplayName("基本点の合計は正しい提供のぶん")
+		void baseTotal() {
+			assertThat(finished().result().baseTotal()).isEqualTo(100);
+		}
+
+		@Test
+		@DisplayName("麺の伸びは、減点された麺の杯数と減点の合計")
+		void soggy() {
+			assertThat(finished().result().noodleSoggy()).isEqualTo(new GameResult.Penalty(1, -15));
+		}
+
+		@Test
+		@DisplayName("誤提供は、回数と減点の合計")
+		void wrong() {
+			assertThat(finished().result().serveWrong()).isEqualTo(new GameResult.Penalty(1, -50));
+		}
+
+		@Test
+		@DisplayName("基本点の合計に失点を足すと、スコアになる")
+		void addsUpToScore() {
+			Game game = finished();
+			GameResult result = game.result();
+
+			assertThat(result.baseTotal() + result.noodleSoggy().points() + result.serveWrong().points())
+					.isEqualTo(game.score())
+					.isEqualTo(35);
+		}
+	}
 }

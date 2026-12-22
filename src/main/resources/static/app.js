@@ -13,6 +13,10 @@
   const NOTICE_MS = 1500;
   /** 得点の知らせを並べる最大の行数。 */
   const NOTICE_MAX = 3;
+  /** 3アウトで終わってから結果の画面に替わるまで。3アウト目の知らせを読めるように、知らせと同じ長さにする。 */
+  const GAME_OVER_DELAY_MS = 1500;
+  /** ハイスコアを保存するブラウザーの localStorage のキー（基本設計 8.3）。 */
+  const HIGH_SCORE_KEY = 'ninniku.highScore';
   /** 残り時間を補うのは、最後に状態を受け取ってからこの時間まで。通信が止まっても数字が走り続けないようにする。 */
   const MAX_INTERPOLATION_MS = 1000;
   /** 残り時間を滑らかに見せるための描き直しの間隔。 */
@@ -42,6 +46,8 @@
   /** 画面の状態。サーバーの状態は state にそのまま持つ。 */
   const app = {
     screen: 'title',
+    /** 結果の画面に出すもの。onGameOver で作る。 */
+    result: null,
     layout: null,
     scale: 1,
     gameId: null,
@@ -239,8 +245,9 @@
     }
   }
 
-  /** 知らせの点数。+100、−5 のように符号を付ける。 */
+  /** 点数に符号を付ける。+100、−5。0 には付けない。 */
   function formatPoints(points) {
+    if (points === 0) return '0';
     return points < 0 ? '−' + Math.abs(points) : '+' + points;
   }
 
@@ -269,8 +276,51 @@
     return app.state.seats.find((seat) => seat.customer && seat.customer.id === customerId) || null;
   }
 
+  /**
+   * 3アウトで終わった。「営業終了」を重ねて出し、少し待ってから結果の画面に替える。
+   * ハイスコアはこの時点で比べて保存する（初めての営業なら、そのスコアがハイスコアになる）。
+   */
   function onGameOver() {
+    const state = app.state;
+    const previous = loadHighScore();
+    const updated = previous === null || state.score > previous;
+    if (updated) saveHighScore(state.score);
+    app.result = {
+      score: state.score,
+      servedCount: state.servedCount,
+      outs: state.outs,
+      breakdown: state.result,
+      highScore: updated ? state.score : previous,
+      updated,
+    };
+    cancelDrag();
     render();
+    const gameId = app.gameId;
+    setTimeout(() => {
+      if (app.gameId !== gameId) return;
+      app.gameId = null;
+      app.state = null;
+      updateDevPanel();
+      showScreen('result');
+    }, GAME_OVER_DELAY_MS);
+  }
+
+  /** 保存したハイスコア。まだないか、読めなければ null。 */
+  function loadHighScore() {
+    try {
+      const value = window.localStorage.getItem(HIGH_SCORE_KEY);
+      return value === null || !/^-?[0-9]+$/.test(value) ? null : Number(value);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveHighScore(score) {
+    try {
+      window.localStorage.setItem(HIGH_SCORE_KEY, String(score));
+    } catch (e) {
+      // 保存できない設定のブラウザーでは、ハイスコアを残さない
+    }
   }
 
   function leaveGame(message) {
@@ -331,6 +381,7 @@
       stage.className = 'layout-' + layout;
       regionCache.clear();
       stage.innerHTML = '';
+      skeletonKey = null;
     }
     const size = LAYOUTS[layout];
     app.scale = Math.min(viewportEl.clientWidth / size.w, viewportEl.clientHeight / size.h);
@@ -369,6 +420,8 @@
     switch (app.screen) {
       case 'rules':
         return renderRules();
+      case 'result':
+        return renderResult();
       default:
         return renderTitle();
     }
@@ -379,11 +432,40 @@
       + '<p class="title-sub">ゲーム性検証プロトタイプ</p>'
       + '<h1 class="title-logo">ニンニク<br>入れますか？</h1>'
       + '<div class="title-bowl">' + window.drawBowl({ w: 160, yasai: 'MASHI', ninniku: 'FUTSU', abura: 'MASHI', karame: 'true' }) + '</div>'
+      + '<p class="title-high">ハイスコア <b>' + (loadHighScore() === null ? '―' : formatScore(loadHighScore())) + '</b></p>'
       + '<div class="title-buttons">'
       + '<button class="btn btn-primary" data-tap="start">スタート</button>'
       + '<button class="btn btn-secondary" data-tap="rules">ルール説明</button>'
       + '</div>'
       + renderNotices()
+      + '</div>';
+  }
+
+  /**
+   * 結果の画面（基本設計 6.1）。スコア、提供杯数、ハイスコア（更新したか）、失点の理由ごとの回数と点数、アウトの回数。
+   * 内訳はサーバーが出来事から数えた result をそのまま出す（受け入れ条件 12）。
+   */
+  function renderResult() {
+    const r = app.result;
+    const b = r.breakdown;
+    const rows = [
+      ['基本点', '提供 ' + r.servedCount + '杯', formatPoints(b.baseTotal)],
+      ['麺の伸び', b.penalties.NOODLE_SOGGY.count + '杯', formatPoints(b.penalties.NOODLE_SOGGY.points)],
+      ['誤提供', b.penalties.SERVE_WRONG.count + '回', formatPoints(b.penalties.SERVE_WRONG.points)],
+    ];
+    return '<div class="screen result-screen">'
+      + '<h2 class="result-title">営業終了</h2>'
+      + '<div class="result-score"><span class="result-label">スコア</span><b>' + formatScore(r.score) + '</b>'
+      + (r.updated ? '<span class="result-new">ハイスコア更新！</span>' : '') + '</div>'
+      + '<p class="result-sub">提供杯数 <b>' + r.servedCount + '杯</b>　ハイスコア <b>' + formatScore(r.highScore) + '</b></p>'
+      + '<table class="result-table"><tbody>'
+      + rows.map((row) => '<tr><th>' + row[0] + '</th><td>' + row[1] + '</td><td class="pts">' + row[2] + '</td></tr>').join('')
+      + '<tr class="out"><th>アウト</th><td>提供期限切れ ' + b.outs.DEADLINE + '回</td><td></td></tr>'
+      + '</tbody></table>'
+      + '<div class="title-buttons">'
+      + '<button class="btn btn-primary" data-tap="start">もう一度</button>'
+      + '<button class="btn btn-secondary" data-tap="title">タイトルへ</button>'
+      + '</div>'
       + '</div>';
   }
 
@@ -764,6 +846,10 @@
     const state = app.state;
     if (app.connectionLost) {
       return '<div class="overlay"><p class="overlay-title">通信が切れました</p><p class="overlay-text">つながるまで待っています</p></div>';
+    }
+    if (state.phase === 'GAME_OVER') {
+      return '<div class="overlay" aria-live="assertive"><p class="overlay-title">営業終了</p>'
+        + '<p class="overlay-text">3アウトになりました</p></div>';
     }
     if (state.phase === 'COUNTDOWN') {
       const remaining = state.countdownRemainingMs - interpolatedMs('COUNTDOWN');
