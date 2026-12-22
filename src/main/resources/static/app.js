@@ -211,6 +211,8 @@
 
   /** 状態を受け取る。出来事があれば（「状態を取る」の返事だけ）知らせを作る。 */
   function receiveState(state) {
+    // 止まったら、ドラッグの途中でも取り消す（止まっている間はゲームの操作を受け付けない）
+    if (state.phase !== 'RUNNING' && app.drag) cancelDrag();
     app.state = state;
     app.stateAt = performance.now();
     if (Array.isArray(state.events)) {
@@ -847,6 +849,12 @@
     if (app.connectionLost) {
       return '<div class="overlay"><p class="overlay-title">通信が切れました</p><p class="overlay-text">つながるまで待っています</p></div>';
     }
+    if (state.phase === 'PAUSED') {
+      return '<div class="overlay" aria-live="assertive"><p class="overlay-title">一時停止中</p>'
+        + '<p class="overlay-text">' + PAUSE_TEXTS[state.pauseReason] + '</p>'
+        + '<button class="btn btn-primary" data-tap="resume">再開</button>'
+        + '<button class="btn btn-secondary" data-tap="quit">タイトルへ</button></div>';
+    }
     if (state.phase === 'GAME_OVER') {
       return '<div class="overlay" aria-live="assertive"><p class="overlay-title">営業終了</p>'
         + '<p class="overlay-text">3アウトになりました</p></div>';
@@ -855,12 +863,20 @@
       const remaining = state.countdownRemainingMs - interpolatedMs('COUNTDOWN');
       return '<div class="overlay countdown" aria-live="assertive">'
         + '<p class="overlay-text">' + (state.gameTimeMs === 0 ? '営業開始まで' : '再開まで') + '</p>'
-        + '<p class="countdown-num">' + Math.max(1, ceilSeconds(remaining)) + '</p></div>';
+        + '<p class="countdown-num">' + Math.max(1, ceilSeconds(remaining)) + '</p>'
+        + '<button class="btn btn-secondary" data-tap="pause">一時停止</button></div>';
     }
     return '';
   }
 
   // ---- 押す・ドラッグする（基本設計 6.3、詳細設計 8.6） ----
+
+  /** 一時停止の理由ごとの説明（基本設計 3.4）。再開は、どの理由でも再開ボタンで行う。 */
+  const PAUSE_TEXTS = {
+    MANUAL: '再開すると、3秒のカウントダウンのあと続きから始まります',
+    HIDDEN: '画面が隠れたので止めました。再開すると、3秒のカウントダウンのあと続きから始まります',
+    DISCONNECTED: '通信が途切れたので止めました。再開すると、3秒のカウントダウンのあと続きから始まります',
+  };
 
   /** 押したときの操作。data-tap の値で決まる。 */
   const TAPS = {
@@ -868,6 +884,9 @@
     boil: (data) => act('POST', '/zarus/' + data.no + '/boil'),
     ticket: (data) => selectCustomer(data.customer),
     bowl: (data) => selectBowl(Number(data.no)),
+    pause: () => pauseGame('MANUAL'),
+    resume: () => act('POST', '/resume'),
+    quit: () => leaveGame(),
     remove: (data) => putIngredient(Number(data.bowl), data.ingredient, 'NASHI'),
     rules: () => showScreen('rules'),
     title: () => showScreen('title'),
@@ -902,6 +921,26 @@
       render();
     }
   }
+
+  /**
+   * 一時停止する。カウントダウン中も止められる（受け入れ条件 18）。終わった営業やもう止まっている営業では送らない。
+   * 画面が隠れたときは、ページが止まっても届くように keepalive を付ける（基本設計 3.4）。
+   */
+  function pauseGame(reason) {
+    const state = app.state;
+    if (!app.gameId || !state || (state.phase !== 'RUNNING' && state.phase !== 'COUNTDOWN')) return;
+    if (reason === 'HIDDEN') {
+      api('POST', gamePath('/pause'), { reason }, true);
+      return;
+    }
+    act('POST', '/pause', { reason });
+  }
+
+  // 画面が隠れたら止める。戻っても自動では再開しない（基本設計 3.4）
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') pauseGame('HIDDEN');
+  });
+  window.addEventListener('pagehide', () => pauseGame('HIDDEN'));
 
   /** 具材を入れる・直す・外す（NASHI）。入れた丼をコールの欄に出す。 */
   async function putIngredient(bowlNo, ingredient, amount) {
