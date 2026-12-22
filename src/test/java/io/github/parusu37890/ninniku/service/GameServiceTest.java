@@ -7,6 +7,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import io.github.parusu37890.ninniku.domain.Amount;
 import io.github.parusu37890.ninniku.domain.ClockType;
 import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.MutableClock;
@@ -310,6 +311,66 @@ class GameServiceTest {
 			service.boil(id, 2);
 
 			assertThat(service.discardNoodle(id, 2).zarus().get(1).noodleId()).isNull();
+		}
+	}
+
+	@Nested
+	@DisplayName("具材を入れる・直す・外す")
+	class PutIngredient {
+
+		/** 丼1に c1 の麺が入った営業。 */
+		private String gameWithPlatedBowl() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.advance(id, 3_000);
+			service.boil(id, 1);
+			service.advance(id, 20_000);
+			service.plate(id, 1, 1, "c1");
+			return id;
+		}
+
+		@Test
+		@DisplayName("丼の中身に具材が入った状態を返す")
+		void puts() {
+			String id = gameWithPlatedBowl();
+
+			GameStateResponse state = service.putIngredient(id, 1, Ingredient.ABURA, Amount.MASHI);
+
+			assertThat(state.bowls().getFirst().ingredients()).containsEntry(Ingredient.ABURA, Amount.MASHI);
+		}
+
+		@Test
+		@DisplayName("具材に合わない量は InvalidRequestException")
+		void wrongAmount() {
+			String id = gameWithPlatedBowl();
+
+			assertThatThrownBy(() -> service.putIngredient(id, 1, Ingredient.CHEESE, Amount.MASHI))
+					.isInstanceOf(InvalidRequestException.class);
+		}
+
+		@Test
+		@DisplayName("トッピングに NASHI は合う量として通す")
+		void nashiForTopping() {
+			String id = gameWithPlatedBowl();
+
+			GameStateResponse state = service.putIngredient(id, 1, Ingredient.CHEESE, Amount.NASHI);
+
+			assertThat(state.bowls().getFirst().ingredients()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("丼の番号が作業台の枠の数を超えたら InvalidRequestException")
+		void bowlOutOfRange() {
+			String id = gameWithPlatedBowl();
+
+			assertThatThrownBy(() -> service.putIngredient(id, 5, Ingredient.YASAI, Amount.FUTSU))
+					.isInstanceOf(InvalidRequestException.class);
+		}
+
+		@Test
+		@DisplayName("量の誤りは、営業を探すより先に調べる（ない営業でも 400）")
+		void amountCheckedBeforeGame() {
+			assertThatThrownBy(() -> service.putIngredient("no-such-game", 1, Ingredient.KARAME, Amount.FUTSU))
+					.isInstanceOf(InvalidRequestException.class);
 		}
 	}
 }

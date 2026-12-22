@@ -229,6 +229,25 @@ public final class Game {
 		zaru.empty();
 	}
 
+	/**
+	 * 具材を入れる・直す・外す（詳細設計 4.2）。同じ具材を別の量で入れ直すと上書きし、NASHI で取り除く。
+	 * 入っていない具材に NASHI を送っても何もしない（5.4）。
+	 *
+	 * @throws IllegalArgumentException 具材に合わない量
+	 * @throws RuleViolation            営業中でない、または麺が入っていない丼（NO_NOODLES。NASHI でも断る）
+	 */
+	public void putIngredient(int bowlNo, Ingredient ingredient, Amount amount) {
+		Bowl bowl = bowl(bowlNo);
+		if (amount != Amount.NASHI && !ingredient.accepts(amount)) {
+			throw new IllegalArgumentException(ingredient + " に " + amount + " は入れられません");
+		}
+		requireRunning();
+		if (bowl.state() == BowlState.EMPTY) {
+			throw new RuleViolation(RuleViolation.Code.NO_NOODLES);
+		}
+		bowl.put(ingredient, amount);
+	}
+
 	/** 客にひも付いた丼。なければ null。 */
 	private Bowl bowlOf(String customerId) {
 		for (Bowl bowl : bowls) {

@@ -7,10 +7,12 @@ import java.util.function.Consumer;
 
 import org.springframework.stereotype.Service;
 
+import io.github.parusu37890.ninniku.domain.Amount;
 import io.github.parusu37890.ninniku.domain.ClockType;
 import io.github.parusu37890.ninniku.domain.Game;
 import io.github.parusu37890.ninniku.domain.GameRules;
 import io.github.parusu37890.ninniku.domain.GameSession;
+import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.PauseReason;
 import io.github.parusu37890.ninniku.domain.RandomCustomerSource;
 import io.github.parusu37890.ninniku.domain.TimeKeeper;
@@ -84,14 +86,26 @@ public class GameService {
 
 	/** 麺を丼に入れて、客にひも付ける。丼の番号が作業台の枠の数を超えていたら 400。 */
 	public GameStateResponse plate(String gameId, int zaruNo, int bowlNo, String customerId) {
-		requireBowlNo(bowlNo);
+		requireBowlNo(bowlNo, "bowl");
 		return operate(gameId, session -> session.game().plate(zaruNo, bowlNo, customerId));
 	}
 
+	/**
+	 * 具材を入れる・直す・外す。丼の番号の範囲と、具材に合う量か（NASHI はどの具材にも合う）を、
+	 * 営業を探す前に調べて 400 にする（詳細設計 5.2 の手順2、5.3）。
+	 */
+	public GameStateResponse putIngredient(String gameId, int bowlNo, Ingredient ingredient, Amount amount) {
+		requireBowlNo(bowlNo, "no");
+		if (amount != Amount.NASHI && !ingredient.accepts(amount)) {
+			throw new InvalidRequestException("amount");
+		}
+		return operate(gameId, session -> session.game().putIngredient(bowlNo, ingredient, amount));
+	}
+
 	/** 丼の番号は1〜作業台の枠の数（調整値）。営業を探す前に調べる（詳細設計 5.2 の手順2）。 */
-	private void requireBowlNo(int bowlNo) {
+	private void requireBowlNo(int bowlNo, String field) {
 		if (bowlNo < 1 || bowlNo > rules.workbenchSlots()) {
-			throw new InvalidRequestException("bowl");
+			throw new InvalidRequestException(field);
 		}
 	}
 

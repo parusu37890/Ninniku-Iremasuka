@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -25,7 +26,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import io.github.parusu37890.ninniku.domain.Amount;
 import io.github.parusu37890.ninniku.domain.ClockType;
+import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.PauseReason;
 import io.github.parusu37890.ninniku.domain.Phase;
 import io.github.parusu37890.ninniku.domain.RuleViolation;
@@ -356,6 +359,77 @@ class GameControllerTest {
 			mvc.perform(delete(GAME + "/zarus/2")).andExpect(status().isOk());
 
 			verify(gameService).discardNoodle(ID, 2);
+		}
+	}
+
+	@Nested
+	@DisplayName("丼")
+	class Bowls {
+
+		@Test
+		@DisplayName("具材は URL の大文字の名前と、本文の量を渡す")
+		void putIngredient() throws Exception {
+			given(gameService.putIngredient(ID, 2, Ingredient.ABURA, Amount.SUKUNAME)).willReturn(state());
+
+			mvc.perform(put(GAME + "/bowls/2/ingredients/ABURA").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"amount\":\"SUKUNAME\"}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).putIngredient(ID, 2, Ingredient.ABURA, Amount.SUKUNAME);
+		}
+
+		@Test
+		@DisplayName("NASHI も量として渡せる")
+		void removeIngredient() throws Exception {
+			given(gameService.putIngredient(ID, 1, Ingredient.UZURA, Amount.NASHI)).willReturn(state());
+
+			mvc.perform(put(GAME + "/bowls/1/ingredients/UZURA").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"amount\":\"NASHI\"}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).putIngredient(ID, 1, Ingredient.UZURA, Amount.NASHI);
+		}
+
+		@Test
+		@DisplayName("知らない具材名は 400 INVALID_REQUEST")
+		void unknownIngredient() throws Exception {
+			mvc.perform(put(GAME + "/bowls/1/ingredients/MENMA").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"amount\":\"ARI\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+			verifyNoInteractions(gameService);
+		}
+
+		@Test
+		@DisplayName("小文字の具材名は 400 INVALID_REQUEST")
+		void lowerCaseIngredient() throws Exception {
+			mvc.perform(put(GAME + "/bowls/1/ingredients/yasai").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"amount\":\"FUTSU\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("量が欠けていたら 400 INVALID_REQUEST")
+		void missingAmount() throws Exception {
+			mvc.perform(put(GAME + "/bowls/1/ingredients/YASAI").contentType(MediaType.APPLICATION_JSON)
+					.content("{}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("麺が入っていない丼に入れたら 409 NO_NOODLES と「丼に麺が入っていません」")
+		void noNoodles() throws Exception {
+			given(gameService.putIngredient(anyString(), anyInt(), any(), any()))
+					.willThrow(new RuleViolation(RuleViolation.Code.NO_NOODLES));
+
+			mvc.perform(put(GAME + "/bowls/1/ingredients/YASAI").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"amount\":\"FUTSU\"}"))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("NO_NOODLES"))
+					.andExpect(jsonPath("$.detail").value("丼に麺が入っていません"));
 		}
 	}
 

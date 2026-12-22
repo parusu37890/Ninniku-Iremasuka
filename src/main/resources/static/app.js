@@ -672,12 +672,27 @@
       + head + '<div class="call-cells">' + cells + '</div></div>';
   }
 
-  /** 具材1つぶんの欄。注文の量を出す。退店の丼は丼の中身を色なしで出す。 */
+  /**
+   * 具材1つぶんの欄。注文の量を出し、背景の色で丼の中身と合っているかを示す（8.5）。
+   * 頼まれていないのに入っている具材は赤い枠のボタンにし、押すと外す（8.6）。
+   * 退店の丼は注文がないので、丼の中身を色なしで出す。
+   */
   function renderCallCell(call, ingredient) {
-    const amount = call.abandoned ? call.bowl.ingredients[ingredient.key] : call.order[ingredient.key];
-    const text = amount ? (ingredient.call ? AMOUNT_NAMES[amount] : 'あり') : '―';
-    const cls = 'cell' + (ingredient.key === 'TAMANEGI' ? ' first-topping' : '') + (amount ? '' : ' faded');
-    return '<div class="' + cls + '">' + icon(ingredient.icon, 20) + amountText(amount, text) + '</div>';
+    const first = ingredient.key === 'TAMANEGI' ? ' first-topping' : '';
+    const inBowl = call.bowl.ingredients[ingredient.key];
+    if (call.abandoned) {
+      const text = inBowl ? (ingredient.call ? AMOUNT_NAMES[inBowl] : 'あり') : '―';
+      return '<div class="cell' + first + (inBowl ? '' : ' faded') + '">' + icon(ingredient.icon, 20) + amountText(inBowl, text) + '</div>';
+    }
+    const ordered = call.order[ingredient.key];
+    const text = ordered ? (ingredient.call ? AMOUNT_NAMES[ordered] : 'あり') : '―';
+    const judge = !inBowl ? '' : inBowl === ordered ? ' ok' : ' ng';
+    const inner = icon(ingredient.icon, 20) + amountText(ordered, text);
+    if (!ordered && inBowl) {
+      return '<button class="cell' + first + judge + '" data-tap="remove" data-bowl="' + call.bowl.no + '" data-ingredient="' + ingredient.key + '"'
+        + ' aria-label="頼まれていない' + ingredient.name + 'を外す">' + inner + '</button>';
+    }
+    return '<div class="cell' + first + judge + (ordered ? '' : ' faded') + '">' + inner + '</div>';
   }
 
   /** 量の色: マシ・マシマシは赤茶、少なめは青、普通は細字（8.5）。 */
@@ -743,6 +758,7 @@
     boil: (data) => act('POST', '/zarus/' + data.no + '/boil'),
     ticket: (data) => selectCustomer(data.customer),
     bowl: (data) => selectBowl(Number(data.no)),
+    remove: (data) => putIngredient(Number(data.bowl), data.ingredient, 'NASHI'),
     rules: () => showScreen('rules'),
     title: () => showScreen('title'),
   };
@@ -777,6 +793,14 @@
     }
   }
 
+  /** 具材を入れる・直す・外す（NASHI）。入れた丼をコールの欄に出す。 */
+  async function putIngredient(bowlNo, ingredient, amount) {
+    const ok = await act('PUT', '/bowls/' + bowlNo + '/ingredients/' + ingredient, { amount });
+    if (ok) {
+      selectBowl(bowlNo);
+    }
+  }
+
   function showScreen(screen) {
     app.screen = screen;
     render();
@@ -800,7 +824,9 @@
     ingredient: {
       label: (data) => ingredientOf(data.ingredient).name + (ingredientOf(data.ingredient).call ? AMOUNT_NAMES[data.amount] : ''),
       drop: (data, target) => {
-        // NIN-43 で作る
+        if (target.drop === 'bowl') {
+          putIngredient(Number(target.no), data.ingredient, data.amount);
+        }
       },
     },
   };

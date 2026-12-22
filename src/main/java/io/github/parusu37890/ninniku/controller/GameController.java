@@ -7,13 +7,16 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.github.parusu37890.ninniku.domain.Game;
+import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.dto.request.AdvanceRequest;
+import io.github.parusu37890.ninniku.dto.request.IngredientRequest;
 import io.github.parusu37890.ninniku.dto.request.PauseRequest;
 import io.github.parusu37890.ninniku.dto.request.PlateRequest;
 import io.github.parusu37890.ninniku.dto.request.StartGameRequest;
@@ -84,5 +87,11 @@ public class GameController {
 	public GameStateResponse discardNoodle(@PathVariable String gameId,
 			@PathVariable @Min(1) @Max(Game.ZARU_COUNT) int no) {
 		return gameService.discardNoodle(gameId, no);
+	}
+
+	@PutMapping("/{gameId}/bowls/{no}/ingredients/{ingredient}")
+	public GameStateResponse putIngredient(@PathVariable String gameId, @PathVariable @Min(1) int no,
+			@PathVariable Ingredient ingredient, @RequestBody @Valid IngredientRequest request) {
+		return gameService.putIngredient(gameId, no, ingredient, request.amount());
 	}
 }
