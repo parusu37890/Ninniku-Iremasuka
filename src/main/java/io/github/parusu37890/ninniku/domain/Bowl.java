@@ -5,8 +5,8 @@ import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * 作業台の丼（詳細設計 3.5）。
- * 麺を入れる・具材を入れる・提供する操作は、ストーリー（NIN-42〜44）で足す。今は空の丼だけを持つ。
+ * 作業台の丼（詳細設計 3.5）。状態は Game が書き換える。
+ * 提供した丼と捨てた丼は、その場で新しい空の丼に替わる（reset）。
  */
 public final class Bowl {
 
@@ -19,6 +19,27 @@ public final class Bowl {
 
 	Bowl(int no) {
 		this.no = no;
+	}
+
+	/** 麺を入れて、客にひも付ける。 */
+	void plate(String noodleId, String customerId) {
+		this.state = BowlState.ASSIGNED;
+		this.noodleId = noodleId;
+		this.customerId = customerId;
+	}
+
+	/** ひも付いた客がいなくなった（「退店」）。麺と具材は残る。 */
+	void abandon() {
+		this.state = BowlState.ABANDONED;
+		this.customerId = null;
+	}
+
+	/** 新しい空の丼に替える。 */
+	void reset() {
+		this.state = BowlState.EMPTY;
+		this.noodleId = null;
+		this.customerId = null;
+		this.ingredients.clear();
 	}
 
 	public int no() {

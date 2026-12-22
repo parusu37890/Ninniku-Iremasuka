@@ -288,6 +288,67 @@ class GameControllerTest {
 		}
 
 		@Test
+		@DisplayName("麺を入れるざると、丼の番号と客の ID を渡す")
+		void plate() throws Exception {
+			given(gameService.plate(ID, 1, 3, "c18")).willReturn(state());
+
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"bowl\":3,\"customerId\":\"c18\"}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).plate(ID, 1, 3, "c18");
+		}
+
+		@Test
+		@DisplayName("客 ID の形でない customerId は 400 INVALID_REQUEST")
+		void plateWithBadCustomerId() throws Exception {
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"bowl\":1,\"customerId\":\"18\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("c0 は客 ID の形でないので 400 INVALID_REQUEST")
+		void plateWithCustomerZero() throws Exception {
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"bowl\":1,\"customerId\":\"c0\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("丼の番号が欠けていたら 400 INVALID_REQUEST")
+		void plateWithoutBowl() throws Exception {
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"customerId\":\"c1\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("丼の番号が0なら 400 INVALID_REQUEST")
+		void plateWithBowlZero() throws Exception {
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"bowl\":0,\"customerId\":\"c1\"}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("ゆで中の麺を入れようとしたら 409 NOT_BOILED と「ゆで時間が足りません」")
+		void plateNotBoiled() throws Exception {
+			given(gameService.plate(anyString(), anyInt(), anyInt(), anyString()))
+					.willThrow(new RuleViolation(RuleViolation.Code.NOT_BOILED));
+
+			mvc.perform(post(GAME + "/zarus/1/plate").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"bowl\":1,\"customerId\":\"c1\"}"))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("NOT_BOILED"))
+					.andExpect(jsonPath("$.detail").value("ゆで時間が足りません"));
+		}
+
+		@Test
 		@DisplayName("ざるの麺を捨てる番号を渡す")
 		void discardNoodle() throws Exception {
 			given(gameService.discardNoodle(ID, 2)).willReturn(state());

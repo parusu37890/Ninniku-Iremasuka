@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import io.github.parusu37890.ninniku.domain.Game;
 import io.github.parusu37890.ninniku.dto.request.AdvanceRequest;
 import io.github.parusu37890.ninniku.dto.request.PauseRequest;
+import io.github.parusu37890.ninniku.dto.request.PlateRequest;
 import io.github.parusu37890.ninniku.dto.request.StartGameRequest;
 import io.github.parusu37890.ninniku.dto.response.GameStateResponse;
 import io.github.parusu37890.ninniku.service.GameService;
@@ -70,6 +71,13 @@ public class GameController {
 	public GameStateResponse boil(@PathVariable String gameId,
 			@PathVariable @Min(1) @Max(Game.ZARU_COUNT) int no) {
 		return gameService.boil(gameId, no);
+	}
+
+	@PostMapping("/{gameId}/zarus/{no}/plate")
+	public GameStateResponse plate(@PathVariable String gameId,
+			@PathVariable @Min(1) @Max(Game.ZARU_COUNT) int no,
+			@RequestBody @Valid PlateRequest request) {
+		return gameService.plate(gameId, no, request.bowl(), request.customerId());
 	}
 
 	@DeleteMapping("/{gameId}/zarus/{no}")

@@ -82,6 +82,19 @@ public class GameService {
 		return operate(gameId, session -> session.game().discardNoodle(zaruNo));
 	}
 
+	/** 麺を丼に入れて、客にひも付ける。丼の番号が作業台の枠の数を超えていたら 400。 */
+	public GameStateResponse plate(String gameId, int zaruNo, int bowlNo, String customerId) {
+		requireBowlNo(bowlNo);
+		return operate(gameId, session -> session.game().plate(zaruNo, bowlNo, customerId));
+	}
+
+	/** 丼の番号は1〜作業台の枠の数（調整値）。営業を探す前に調べる（詳細設計 5.2 の手順2）。 */
+	private void requireBowlNo(int bowlNo) {
+		if (bowlNo < 1 || bowlNo > rules.workbenchSlots()) {
+			throw new InvalidRequestException("bowl");
+		}
+	}
+
 	/** 営業を探して鍵をかけ、時間を進めてから操作し、操作後の状態を返す（出来事は null）。 */
 	private GameStateResponse operate(String gameId, Consumer<GameSession> operation) {
 		GameSession session = find(gameId);

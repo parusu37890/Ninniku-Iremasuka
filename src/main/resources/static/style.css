@@ -159,7 +159,21 @@ button { font-family: inherit; cursor: pointer; }
 .layout-portrait .callbar { border-left: 4px solid #3B82F6; padding: 3px 5px; }
 .layout-landscape .callbar { border: 2px solid #3B82F6; padding: 2px 3px; }
 .callbar.inactive { border-color: #B89F78; }
+.callbar.abandoned { border-color: #3B4245; }
 .call-empty { flex: 1; text-align: center; font-size: 12px; color: #8A7660; }
+.call-label { width: 40px; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.bowl-tag-inline { background: #1D4ED8; color: #FFFFFF; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 4px; line-height: 17px; }
+.bowl-tag-inline.gone { background: #3B4245; }
+.call-word { font-size: 11px; font-weight: 700; color: #1D4ED8; line-height: 13px; }
+.call-word.gone { color: #3B4245; }
+.call-cells { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; align-self: stretch; }
+.cell { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 5px; min-width: 0; padding: 0; font-family: inherit; color: #2B1D12; background: transparent; border: none; box-sizing: border-box; }
+.cell.first-topping { margin-left: 2px; box-shadow: -2px 0 0 -0.5px #B89F78; }
+.cell.faded { opacity: 0.3; }
+.amt { font-size: 11px; font-weight: 400; color: #2B1D12; line-height: 13px; white-space: nowrap; letter-spacing: -0.03em; }
+.amt.more { color: #9A2A12; font-weight: 700; }
+.amt.less { color: #1F5FA8; font-weight: 700; }
+.bowl-slot.dragging { opacity: 0.5; }
 
 /* ---- 具材のボタン ---- */
 .ingredients { background: #3A2A20; border-radius: 10px; padding: 7px; flex: none; }

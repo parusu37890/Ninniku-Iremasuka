@@ -199,6 +199,56 @@ public final class Game {
 		discard(zaru, DiscardReason.MANUAL);
 	}
 
+	// ---- 丼 ----
+
+	/**
+	 * 麺を丼に入れて、客にひも付ける（詳細設計 4.2 の「麺を丼に入れる」）。
+	 * ゆで上がりと伸び中のどちらの麺も入れられ、入れた時点で伸びの減点は止まる。
+	 *
+	 * @throws RuleViolation 営業中でない。ルールは ZARU_EMPTY → NOT_BOILED → BOWL_IN_USE →
+	 *                       CUSTOMER_NOT_SEATED → ALREADY_HAS_BOWL の順に調べる（5.2）
+	 */
+	public void plate(int zaruNo, int bowlNo, String customerId) {
+		Zaru zaru = zaru(zaruNo);
+		Bowl bowl = bowl(bowlNo);
+		requireRunning();
+		if (zaru.state() == ZaruState.EMPTY) {
+			throw new RuleViolation(RuleViolation.Code.ZARU_EMPTY);
+		}
+		if (zaru.state() == ZaruState.BOILING) {
+			throw new RuleViolation(RuleViolation.Code.NOT_BOILED);
+		}
+		if (bowl.state() != BowlState.EMPTY) {
+			throw new RuleViolation(RuleViolation.Code.BOWL_IN_USE);
+		}
+		requireSeated(customerId);
+		if (bowlOf(customerId) != null) {
+			throw new RuleViolation(RuleViolation.Code.ALREADY_HAS_BOWL);
+		}
+		bowl.plate(zaru.noodleId(), customerId);
+		zaru.empty();
+	}
+
+	/** 客にひも付いた丼。なければ null。 */
+	private Bowl bowlOf(String customerId) {
+		for (Bowl bowl : bowls) {
+			if (bowl.state() == BowlState.ASSIGNED && bowl.customerId().equals(customerId)) {
+				return bowl;
+			}
+		}
+		return null;
+	}
+
+	/** 席にいる客の席の番号（1〜6）。 */
+	private int requireSeated(String customerId) {
+		for (int i = 0; i < SEAT_COUNT; i++) {
+			if (seats[i] != null && seats[i].id().equals(customerId)) {
+				return i + 1;
+			}
+		}
+		throw new RuleViolation(RuleViolation.Code.CUSTOMER_NOT_SEATED);
+	}
+
 	// ---- 提供期限 ----
 
 	/**
@@ -221,11 +271,16 @@ public final class Game {
 		}
 	}
 
-	/** 期限切れで客が帰る。丼を持っていたときの扱いは、丼を作る段で足す。 */
+	/** 期限切れで客が帰る。丼を持っていたら、丼は「退店」になる（詳細設計 3.5）。 */
 	private void leaveByDeadline(int seatNo, Customer customer) {
 		seats[seatNo - 1] = null;
 		outs++;
-		addEvent(EventType.DEADLINE_OUT, null, customer.id(), null, null, null, seatNo, null);
+		Bowl bowl = bowlOf(customer.id());
+		if (bowl != null) {
+			bowl.abandon();
+		}
+		addEvent(EventType.DEADLINE_OUT, null, customer.id(), null, null, bowl == null ? null : bowl.no(), seatNo,
+				null);
 		if (outs >= MAX_OUTS) {
 			phase = Phase.GAME_OVER;
 			addEvent(EventType.GAME_OVER, null, null, null, null, null, null, null);
@@ -442,5 +497,13 @@ public final class Game {
 	/** 作業台の丼。 */
 	public List<Bowl> bowls() {
 		return List.copyOf(bowls);
+	}
+
+	/** 番号 no（1〜作業台の枠の数）の丼。番号の範囲は API の入り口で確かめる（400）。 */
+	public Bowl bowl(int no) {
+		if (no < 1 || no > bowls.size()) {
+			throw new IllegalArgumentException("丼の番号は1〜" + bowls.size() + "です: " + no);
+		}
+		return bowls.get(no - 1);
 	}
 }

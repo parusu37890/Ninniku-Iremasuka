@@ -229,6 +229,17 @@
     }
   }
 
+  /** 客にひも付いた丼。なければ null。 */
+  function bowlOfCustomer(customerId) {
+    if (!app.state || !customerId) return null;
+    return app.state.bowls.find((bowl) => bowl.state === 'ASSIGNED' && bowl.customerId === customerId) || null;
+  }
+
+  function selectedBowl() {
+    if (!app.state || app.selectedBowlNo === null) return null;
+    return app.state.bowls.find((bowl) => bowl.no === app.selectedBowlNo) || null;
+  }
+
   function findSeatOf(customerId) {
     if (!app.state || !customerId) return null;
     return app.state.seats.find((seat) => seat.customer && seat.customer.id === customerId) || null;
@@ -454,7 +465,7 @@
       + '、ラーメン小、トッピング ' + (toppings.length ? toppings.map((ingredient) => ingredient.name).join(' ') : 'なし');
     const cls = 'ticket'
       + (app.selectedCustomerId === customer.id ? ' selected' : '')
-      + (isHover('seat', 'customer', customer.id) ? ' drop-hover' : '');
+      + (isDragging('bowl') && isHover('seat', 'customer', customer.id) ? ' drop-hover' : '');
     return '<div class="' + cls + '" role="group" aria-label="' + label + '" data-tap="ticket" data-drop="seat"'
       + ' data-seat="' + seat.no + '" data-customer="' + customer.id + '">'
       + '<div class="ticket-head"><span class="seat-no">席' + seat.no + '</span>'
@@ -559,9 +570,20 @@
       + segment('s-boil', parts[0], 0) + segment('s-ready', parts[1], 1) + segment('s-soggy', parts[2], 2) + marker + '</div>';
   }
 
+  /** 作業台の見出し。横では「席1のコール」の札をここに出す（8.5）。札は表示だけ。 */
   function renderBenchHead() {
-    return '<div class="panel-head"><div class="bench-head-left"><span class="bench-title">作業台</span></div>'
-      + '<button class="trash" aria-label="作業台のゴミ箱" data-drop="bench-trash">' + trashIcon() + 'ゴミ箱</button></div>';
+    let tag = '';
+    if (app.layout === 'landscape') {
+      const call = callTarget();
+      if (call) {
+        tag = call.abandoned
+          ? '<span class="call-tag gone">退店</span>'
+          : '<span class="call-tag">席' + call.seatNo + 'のコール</span>';
+      }
+    }
+    const hover = isHover('bench-trash') ? ' drop-hover' : '';
+    return '<div class="panel-head"><div class="bench-head-left"><span class="bench-title">作業台</span>' + tag + '</div>'
+      + '<button class="trash' + hover + '" aria-label="作業台のゴミ箱" data-drop="bench-trash">' + trashIcon() + 'ゴミ箱</button></div>';
   }
 
   function renderBowls() {
@@ -572,14 +594,106 @@
     return app.layout === 'portrait' ? 74 : 66;
   }
 
-  function renderBowl(bowl) {
-    return '<div class="bowl-slot" data-drop="bowl" data-no="' + bowl.no + '">'
-      + window.drawBowl({ w: bowlWidth(), soup: 'false' })
-      + '<span class="bowl-tag empty">空の丼</span></div>';
+  /** 丼の中身を、丼の絵の関数（bowl.js）に渡す形にする。 */
+  function bowlPicture(bowl) {
+    if (bowl.state === 'EMPTY') {
+      return window.drawBowl({ w: bowlWidth(), soup: 'false' });
+    }
+    const ing = bowl.ingredients;
+    const on = (key) => (ing[key] ? 'true' : 'false');
+    return window.drawBowl({
+      w: bowlWidth(),
+      yasai: ing.YASAI || 'NASHI',
+      ninniku: ing.NINNIKU || 'NASHI',
+      abura: ing.ABURA || 'NASHI',
+      karame: on('KARAME'),
+      tamanegi: on('TAMANEGI'),
+      cheese: on('CHEESE'),
+      uzura: on('UZURA'),
+    });
   }
 
+  /** 作業台の丼（8.5）。ひも付いた客の席番号を出し、客が帰った丼は灰色にして「退店」と出す。 */
+  function renderBowl(bowl) {
+    const selected = app.selectedBowlNo === bowl.no;
+    const hover = (isDragging('zaru') || isDragging('ingredient')) && isHover('bowl', 'no', bowl.no);
+    const dragging = isDragging('bowl') && app.drag.data.no === String(bowl.no);
+    let tag;
+    let shade = '';
+    let label;
+    if (bowl.state === 'ASSIGNED') {
+      const seat = findSeatOf(bowl.customerId);
+      const seatNo = seat ? seat.no : '?';
+      tag = '<span class="bowl-tag' + (selected ? ' sel' : '') + '">席' + seatNo + '</span>';
+      label = '丼' + bowl.no + '、席' + seatNo + 'のお客さんの丼';
+    } else if (bowl.state === 'ABANDONED') {
+      shade = '<div class="shade"></div>';
+      tag = '<span class="bowl-tag gone">退店</span>';
+      label = '丼' + bowl.no + '、退店';
+    } else {
+      tag = '<span class="bowl-tag empty">空の丼</span>';
+      label = '丼' + bowl.no + '、空の丼';
+    }
+    const cls = 'bowl-slot' + (selected ? ' selected' : '') + (hover ? ' drop-hover' : '') + (dragging ? ' dragging' : '');
+    const drag = bowl.state === 'EMPTY' ? '' : ' data-drag="bowl"';
+    return '<div class="' + cls + '" role="group" aria-label="' + label + '" data-drop="bowl" data-tap="bowl"' + drag
+      + ' data-no="' + bowl.no + '">' + bowlPicture(bowl) + shade + tag + '</div>';
+  }
+
+  /**
+   * コールの欄に出すもの。選んでいる丼に麺が入っていれば、その丼。
+   * ひも付いた客の注文（order）と、丼の中身を返す。退店の丼は注文がない（8.5）。
+   */
+  function callTarget() {
+    const bowl = selectedBowl();
+    if (!bowl || bowl.state === 'EMPTY') return null;
+    if (bowl.state === 'ABANDONED') {
+      return { bowl, abandoned: true, order: null, seatNo: null };
+    }
+    const seat = findSeatOf(bowl.customerId);
+    if (!seat) return null;
+    return { bowl, abandoned: false, order: seat.customer.order, seatNo: seat.no };
+  }
+
+  /** コールの欄（8.5）。コール4つとトッピング3つを「絵＋量」で並べ、間に区切りの線を引く。 */
   function renderCallbar() {
-    return '<div class="callbar inactive"><span class="call-empty">麺を入れた丼を選ぶと、コールが出ます</span></div>';
+    const call = callTarget();
+    if (!call) {
+      return '<div class="callbar inactive"><span class="call-empty">注文票を選んで、麺を丼に入れるとコールが出ます</span></div>';
+    }
+    let head = '';
+    if (app.layout === 'portrait') {
+      head = call.abandoned
+        ? '<div class="call-label"><span class="bowl-tag-inline gone">退店</span><span class="call-word gone">中身</span></div>'
+        : '<div class="call-label"><span class="bowl-tag-inline">席' + call.seatNo + '</span><span class="call-word">コール</span></div>';
+    }
+    const cells = INGREDIENTS.map((ingredient) => renderCallCell(call, ingredient)).join('');
+    return '<div class="callbar' + (call.abandoned ? ' abandoned' : '') + '" role="group" aria-label="' + callLabel(call) + '">'
+      + head + '<div class="call-cells">' + cells + '</div></div>';
+  }
+
+  /** 具材1つぶんの欄。注文の量を出す。退店の丼は丼の中身を色なしで出す。 */
+  function renderCallCell(call, ingredient) {
+    const amount = call.abandoned ? call.bowl.ingredients[ingredient.key] : call.order[ingredient.key];
+    const text = amount ? (ingredient.call ? AMOUNT_NAMES[amount] : 'あり') : '―';
+    const cls = 'cell' + (ingredient.key === 'TAMANEGI' ? ' first-topping' : '') + (amount ? '' : ' faded');
+    return '<div class="' + cls + '">' + icon(ingredient.icon, 20) + amountText(amount, text) + '</div>';
+  }
+
+  /** 量の色: マシ・マシマシは赤茶、少なめは青、普通は細字（8.5）。 */
+  function amountText(amount, text) {
+    const tone = amount === 'MASHI' || amount === 'MASHIMASHI' ? ' more' : amount === 'SUKUNAME' ? ' less' : '';
+    return '<span class="amt' + tone + '">' + text + '</span>';
+  }
+
+  function callLabel(call) {
+    if (call.abandoned) {
+      return '退店の丼' + call.bowl.no + 'の中身';
+    }
+    return '席' + call.seatNo + 'のコール。' + INGREDIENTS.map((ingredient) => {
+      const amount = call.order[ingredient.key];
+      return amount ? ingredient.name + (ingredient.call ? AMOUNT_NAMES[amount] : '') : null;
+    }).filter(Boolean).join('、');
   }
 
   /** 具材のボタン。ヤサイ・ニンニク・アブラは量ごと、ほかにカラメとトッピング3種（基本設計 6.2）。 */
@@ -627,9 +741,41 @@
   const TAPS = {
     start: () => startGame(),
     boil: (data) => act('POST', '/zarus/' + data.no + '/boil'),
+    ticket: (data) => selectCustomer(data.customer),
+    bowl: (data) => selectBowl(Number(data.no)),
     rules: () => showScreen('rules'),
     title: () => showScreen('title'),
   };
+
+  /** 注文票を選ぶ。その客が丼を持っていれば、コールの欄もその丼に切り替える（8.5）。 */
+  function selectCustomer(customerId) {
+    app.selectedCustomerId = customerId;
+    const bowl = bowlOfCustomer(customerId);
+    if (bowl) app.selectedBowlNo = bowl.no;
+    render();
+  }
+
+  /** 丼を選ぶ。コールの欄がその丼に切り替わる。 */
+  function selectBowl(no) {
+    app.selectedBowlNo = no;
+    const bowl = selectedBowl();
+    if (bowl && bowl.state === 'ASSIGNED') app.selectedCustomerId = bowl.customerId;
+    render();
+  }
+
+  /** 麺を丼に入れる。注文票を選んでいなければ API を呼ばず、ざるを元に戻す（8.6）。 */
+  async function plate(zaruNo, bowlNo) {
+    if (!app.selectedCustomerId) {
+      notify('先に注文票を選んでください', 'info');
+      render();
+      return;
+    }
+    const ok = await act('POST', '/zarus/' + zaruNo + '/plate', { bowl: bowlNo, customerId: app.selectedCustomerId });
+    if (ok) {
+      app.selectedBowlNo = bowlNo;
+      render();
+    }
+  }
 
   function showScreen(screen) {
     app.screen = screen;
@@ -646,6 +792,8 @@
       drop: (data, target) => {
         if (target.drop === 'pot-trash') {
           act('DELETE', '/zarus/' + data.no);
+        } else if (target.drop === 'bowl') {
+          plate(data.no, Number(target.no));
         }
       },
     },
@@ -751,6 +899,10 @@
     app.drag.ghost.remove();
     app.drag = null;
     render();
+  }
+
+  function isDragging(kind) {
+    return !!app.drag && app.drag.kind === kind;
   }
 
   /** ドラッグ中、指の下にある行き先か。行き先の枠を強調するのに使う。 */

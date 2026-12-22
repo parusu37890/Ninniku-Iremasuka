@@ -216,6 +216,45 @@ class GameServiceTest {
 	}
 
 	@Nested
+	@DisplayName("麺を丼に入れる")
+	class Plate {
+
+		/** 席に c1 がいて、ざる1の麺がゆで上がった営業。 */
+		private String gameWithReadyNoodle() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.advance(id, 3_000);
+			service.boil(id, 1);
+			service.advance(id, 20_000);
+			return id;
+		}
+
+		@Test
+		@DisplayName("丼が客にひも付いた状態を返す")
+		void assigns() {
+			String id = gameWithReadyNoodle();
+
+			GameStateResponse state = service.plate(id, 1, 2, "c1");
+
+			assertThat(state.bowls().get(1).customerId()).isEqualTo("c1");
+		}
+
+		@Test
+		@DisplayName("丼の番号が作業台の枠の数を超えたら InvalidRequestException")
+		void bowlOutOfRange() {
+			String id = gameWithReadyNoodle();
+
+			assertThatThrownBy(() -> service.plate(id, 1, 5, "c1")).isInstanceOf(InvalidRequestException.class);
+		}
+
+		@Test
+		@DisplayName("丼の番号の誤りは、営業を探すより先に調べる（ない営業でも 400）")
+		void bowlCheckedBeforeGame() {
+			assertThatThrownBy(() -> service.plate("no-such-game", 1, 5, "c1"))
+					.isInstanceOf(InvalidRequestException.class);
+		}
+	}
+
+	@Nested
 	@DisplayName("状態と出来事")
 	class StateAndEvents {
 
