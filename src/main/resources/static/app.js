@@ -1037,6 +1037,9 @@
     }
   });
 
+  // スマホで長押ししたときのメニュー（コピーなど）を出さない。ドラッグの途中で出ると操作が止まる
+  stage.addEventListener('contextmenu', (event) => event.preventDefault());
+
   window.addEventListener('pointercancel', (event) => {
     if (app.press && event.pointerId === app.press.pointerId) {
       cancelDrag();

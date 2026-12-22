@@ -34,6 +34,7 @@ button { font-family: inherit; cursor: pointer; }
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 #stage.layout-portrait { width: 390px; height: 844px; }
 #stage.layout-landscape { width: 844px; height: 390px; }
