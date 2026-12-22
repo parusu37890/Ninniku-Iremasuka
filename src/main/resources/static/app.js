@@ -216,8 +216,32 @@
   }
 
   /** 出来事ごとの画面の反応。ストーリーごとに足していく。 */
+  /**
+   * 出来事から得点とアウトの知らせを作る（8.7）。知らせるのは点数が動いた出来事とアウトだけ。
+   * 3アウト目の知らせは結果の画面に替わるまでの間に出る。
+   */
   function onEvent(event) {
-    // NIN-40 以降で足す
+    switch (event.type) {
+      case 'NOODLE_SOGGY_PENALTY':
+        notify(formatPoints(event.points) + ' 麺の伸び（ざる' + event.zaru + '）', 'minus');
+        break;
+      case 'SERVE_CORRECT':
+        notify(formatPoints(event.points) + ' 提供（席' + event.seat + '）', 'plus');
+        break;
+      case 'SERVE_WRONG':
+        notify(formatPoints(event.points) + ' 誤提供（席' + event.seat + '）', 'minus');
+        break;
+      case 'DEADLINE_OUT':
+        notify('アウト 席' + event.seat + 'のお客さんが帰った', 'out');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** 知らせの点数。+100、−5 のように符号を付ける。 */
+  function formatPoints(points) {
+    return points < 0 ? '−' + Math.abs(points) : '+' + points;
   }
 
   /** 選んでいる客や丼がなくなったら選択を解く（8.3）。 */
@@ -480,7 +504,7 @@
   }
 
   function renderPot() {
-    const hover = isHover('pot-trash') ? ' drop-hover' : '';
+    const hover = isDragging('zaru') && isHover('pot-trash') ? ' drop-hover' : '';
     return '<div class="pot">'
       + '<div class="panel-head"><span class="pot-title">鍋</span>'
       + '<button class="trash' + hover + '" aria-label="鍋のゴミ箱" data-drop="pot-trash">' + trashIcon() + 'ゴミ箱</button></div>'
@@ -581,7 +605,7 @@
           : '<span class="call-tag">席' + call.seatNo + 'のコール</span>';
       }
     }
-    const hover = isHover('bench-trash') ? ' drop-hover' : '';
+    const hover = isDragging('bowl') && isHover('bench-trash') ? ' drop-hover' : '';
     return '<div class="panel-head"><div class="bench-head-left"><span class="bench-title">作業台</span>' + tag + '</div>'
       + '<button class="trash' + hover + '" aria-label="作業台のゴミ箱" data-drop="bench-trash">' + trashIcon() + 'ゴミ箱</button></div>';
   }
@@ -801,6 +825,16 @@
     }
   }
 
+  /** 丼を動かすときの札。「丼1（席3）」「丼2（退店）」。 */
+  function bowlLabel(no) {
+    const bowl = app.state.bowls.find((b) => b.no === no);
+    if (bowl && bowl.state === 'ASSIGNED') {
+      const seat = findSeatOf(bowl.customerId);
+      return '丼' + no + '（席' + (seat ? seat.no : '?') + '）';
+    }
+    return '丼' + no + '（退店）';
+  }
+
   function showScreen(screen) {
     app.screen = screen;
     render();
@@ -818,6 +852,16 @@
           act('DELETE', '/zarus/' + data.no);
         } else if (target.drop === 'bowl') {
           plate(data.no, Number(target.no));
+        }
+      },
+    },
+    bowl: {
+      label: (data) => bowlLabel(Number(data.no)),
+      drop: (data, target) => {
+        if (target.drop === 'seat') {
+          act('POST', '/bowls/' + data.no + '/serve', { customerId: target.customer });
+        } else if (target.drop === 'bench-trash') {
+          act('DELETE', '/bowls/' + data.no);
         }
       },
     },

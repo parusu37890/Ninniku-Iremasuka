@@ -102,6 +102,18 @@ public class GameService {
 		return operate(gameId, session -> session.game().putIngredient(bowlNo, ingredient, amount));
 	}
 
+	/** 丼を客に出す。丼の番号の範囲は営業を探す前に調べる。 */
+	public GameStateResponse serve(String gameId, int bowlNo, String customerId) {
+		requireBowlNo(bowlNo, "no");
+		return operate(gameId, session -> session.game().serve(bowlNo, customerId));
+	}
+
+	/** 丼を捨てる。丼の番号の範囲は営業を探す前に調べる。 */
+	public GameStateResponse discardBowl(String gameId, int bowlNo) {
+		requireBowlNo(bowlNo, "no");
+		return operate(gameId, session -> session.game().discardBowl(bowlNo));
+	}
+
 	/** 丼の番号は1〜作業台の枠の数（調整値）。営業を探す前に調べる（詳細設計 5.2 の手順2）。 */
 	private void requireBowlNo(int bowlNo, String field) {
 		if (bowlNo < 1 || bowlNo > rules.workbenchSlots()) {

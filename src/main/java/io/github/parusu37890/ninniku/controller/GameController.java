@@ -19,6 +19,7 @@ import io.github.parusu37890.ninniku.dto.request.AdvanceRequest;
 import io.github.parusu37890.ninniku.dto.request.IngredientRequest;
 import io.github.parusu37890.ninniku.dto.request.PauseRequest;
 import io.github.parusu37890.ninniku.dto.request.PlateRequest;
+import io.github.parusu37890.ninniku.dto.request.ServeRequest;
 import io.github.parusu37890.ninniku.dto.request.StartGameRequest;
 import io.github.parusu37890.ninniku.dto.response.GameStateResponse;
 import io.github.parusu37890.ninniku.service.GameService;
@@ -93,5 +94,16 @@ public class GameController {
 	public GameStateResponse putIngredient(@PathVariable String gameId, @PathVariable @Min(1) int no,
 			@PathVariable Ingredient ingredient, @RequestBody @Valid IngredientRequest request) {
 		return gameService.putIngredient(gameId, no, ingredient, request.amount());
+	}
+
+	@PostMapping("/{gameId}/bowls/{no}/serve")
+	public GameStateResponse serve(@PathVariable String gameId, @PathVariable @Min(1) int no,
+			@RequestBody @Valid ServeRequest request) {
+		return gameService.serve(gameId, no, request.customerId());
+	}
+
+	@DeleteMapping("/{gameId}/bowls/{no}")
+	public GameStateResponse discardBowl(@PathVariable String gameId, @PathVariable @Min(1) int no) {
+		return gameService.discardBowl(gameId, no);
 	}
 }

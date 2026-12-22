@@ -248,6 +248,51 @@ public final class Game {
 		bowl.put(ingredient, amount);
 	}
 
+	/**
+	 * 丼を客に出す（詳細設計 4.2 の「提供する」、3.5 の「提供したとき」）。
+	 * 受け取った客の注文と丼の中身が同じなら SERVE_CORRECT（基本点、提供杯数+1）、違えば SERVE_WRONG（減点）。
+	 * どちらでも客はすぐ帰り、丼は空の丼に替わる。丼にひも付いていた別の客は席に残り、
+	 * 受け取った客が持っていた別の丼は「退店」になる。
+	 *
+	 * @throws RuleViolation 営業中でない。ルールは NO_NOODLES → CUSTOMER_NOT_SEATED の順に調べる（5.2）
+	 */
+	public void serve(int bowlNo, String customerId) {
+		Bowl bowl = bowl(bowlNo);
+		requireRunning();
+		if (bowl.state() == BowlState.EMPTY) {
+			throw new RuleViolation(RuleViolation.Code.NO_NOODLES);
+		}
+		int seatNo = requireSeated(customerId);
+		Customer customer = seats[seatNo - 1];
+		String noodleId = bowl.noodleId();
+		if (customer.order().items().equals(bowl.ingredients())) {
+			servedCount++;
+			addEvent(EventType.SERVE_CORRECT, rules.baseScore(), customerId, noodleId, null, bowlNo,
+					seatNo, null);
+		} else {
+			addEvent(EventType.SERVE_WRONG, -rules.wrongServePenalty(), customerId, noodleId, null, bowlNo,
+					seatNo, null);
+		}
+		bowl.reset();
+		seats[seatNo - 1] = null;
+		Bowl otherBowl = bowlOf(customerId);
+		if (otherBowl != null) {
+			otherBowl.abandon();
+		}
+	}
+
+	/**
+	 * 丼を捨てる（詳細設計 4.2 の「丼を捨てる」）。ひも付いた客は席に残り、もう一度麺を入れられる。減点しない。
+	 * 空の丼なら何もしない（5.4）。
+	 *
+	 * @throws RuleViolation 営業中でない
+	 */
+	public void discardBowl(int bowlNo) {
+		Bowl bowl = bowl(bowlNo);
+		requireRunning();
+		bowl.reset();
+	}
+
 	/** 客にひも付いた丼。なければ null。 */
 	private Bowl bowlOf(String customerId) {
 		for (Bowl bowl : bowls) {

@@ -420,6 +420,57 @@ class GameControllerTest {
 		}
 
 		@Test
+		@DisplayName("提供する丼の番号と客の ID を渡す")
+		void serve() throws Exception {
+			given(gameService.serve(ID, 2, "c7")).willReturn(state());
+
+			mvc.perform(post(GAME + "/bowls/2/serve").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"customerId\":\"c7\"}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).serve(ID, 2, "c7");
+		}
+
+		@Test
+		@DisplayName("提供する客の ID が欠けていたら 400 INVALID_REQUEST")
+		void serveWithoutCustomer() throws Exception {
+			mvc.perform(post(GAME + "/bowls/2/serve").contentType(MediaType.APPLICATION_JSON).content("{}"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("席にいない客へ出したら 409 CUSTOMER_NOT_SEATED と「そのお客さんはもういません」")
+		void serveNotSeated() throws Exception {
+			given(gameService.serve(anyString(), anyInt(), anyString()))
+					.willThrow(new RuleViolation(RuleViolation.Code.CUSTOMER_NOT_SEATED));
+
+			mvc.perform(post(GAME + "/bowls/1/serve").contentType(MediaType.APPLICATION_JSON)
+					.content("{\"customerId\":\"c1\"}"))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value("CUSTOMER_NOT_SEATED"))
+					.andExpect(jsonPath("$.detail").value("そのお客さんはもういません"));
+		}
+
+		@Test
+		@DisplayName("捨てる丼の番号を渡す")
+		void discardBowl() throws Exception {
+			given(gameService.discardBowl(ID, 3)).willReturn(state());
+
+			mvc.perform(delete(GAME + "/bowls/3")).andExpect(status().isOk());
+
+			verify(gameService).discardBowl(ID, 3);
+		}
+
+		@Test
+		@DisplayName("捨てる丼の番号が0なら 400 INVALID_REQUEST")
+		void discardBowlZero() throws Exception {
+			mvc.perform(delete(GAME + "/bowls/0"))
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
 		@DisplayName("麺が入っていない丼に入れたら 409 NO_NOODLES と「丼に麺が入っていません」")
 		void noNoodles() throws Exception {
 			given(gameService.putIngredient(anyString(), anyInt(), any(), any()))

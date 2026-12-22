@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import io.github.parusu37890.ninniku.domain.Amount;
+import io.github.parusu37890.ninniku.domain.BowlState;
 import io.github.parusu37890.ninniku.domain.ClockType;
 import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.MutableClock;
@@ -371,6 +372,54 @@ class GameServiceTest {
 		void amountCheckedBeforeGame() {
 			assertThatThrownBy(() -> service.putIngredient("no-such-game", 1, Ingredient.KARAME, Amount.FUTSU))
 					.isInstanceOf(InvalidRequestException.class);
+		}
+	}
+
+	@Nested
+	@DisplayName("提供する・丼を捨てる")
+	class ServeAndDiscard {
+
+		/** 丼1に c1 の麺が入った営業。 */
+		private String gameWithPlatedBowl() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+			service.advance(id, 3_000);
+			service.boil(id, 1);
+			service.advance(id, 20_000);
+			service.plate(id, 1, 1, "c1");
+			return id;
+		}
+
+		@Test
+		@DisplayName("提供すると、客が帰って丼が空になった状態を返す")
+		void serve() {
+			String id = gameWithPlatedBowl();
+
+			GameStateResponse state = service.serve(id, 1, "c1");
+
+			assertThat(state.seats().getFirst().customer()).isNull();
+			assertThat(state.bowls().getFirst().state()).isEqualTo(BowlState.EMPTY);
+		}
+
+		@Test
+		@DisplayName("提供する丼の番号が作業台の枠の数を超えたら、営業を探す前に InvalidRequestException")
+		void serveOutOfRange() {
+			assertThatThrownBy(() -> service.serve("no-such-game", 5, "c1")).isInstanceOf(InvalidRequestException.class);
+		}
+
+		@Test
+		@DisplayName("丼を捨てると、丼が空になった状態を返す")
+		void discardBowl() {
+			String id = gameWithPlatedBowl();
+
+			GameStateResponse state = service.discardBowl(id, 1);
+
+			assertThat(state.bowls().getFirst().state()).isEqualTo(BowlState.EMPTY);
+		}
+
+		@Test
+		@DisplayName("捨てる丼の番号が作業台の枠の数を超えたら、営業を探す前に InvalidRequestException")
+		void discardOutOfRange() {
+			assertThatThrownBy(() -> service.discardBowl("no-such-game", 5)).isInstanceOf(InvalidRequestException.class);
 		}
 	}
 }
