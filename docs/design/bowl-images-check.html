@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>丼の画像の確かめ</title>
+<style>
+  body { margin: 0; padding: 24px; background: #241812; color: #F6EBD3; font-family: 'Noto Sans JP', sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { font-size: 13px; color: #CDBB9C; margin: 0 0 12px; line-height: 1.6; }
+  label { font-size: 13px; margin-right: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+  figure { margin: 0; background: #C9CFD2; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; align-items: center; }
+  figcaption { color: #1E2427; font-size: 12px; margin-top: 4px; }
+  .stack { position: relative; width: 200px; height: 205px; }
+  .stack > div { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<h1>丼の画像の確かめ（NIN-48）</h1>
+<p>src/main/resources/static/images/bowl/ に置いた部品の画像を、仮の絵（SVG）と同じ位置で重ねて見るページです。<br>
+このファイルをブラウザーで直接開きます（サーバーは要りません）。画像がない部品は表示されません。</p>
+<label><input type="radio" name="mode" value="images" checked> 画像だけ</label>
+<label><input type="radio" name="mode" value="overlay"> 仮の絵に重ねる（画像を半透明にする）</label>
+<label><input type="radio" name="mode" value="svg"> 仮の絵だけ</label>
+<div class="row" id="row"></div>
+
+<script>
+  // bowl.js より先に置く。画像の置き場所を、このページから見た場所にする
+  window.BOWL_IMAGE_BASE = '../../src/main/resources/static/images/bowl/';
+</script>
+<script src="../../src/main/resources/static/bowl.js"></script>
+<script>
+  const COMBOS = [
+    ['空の丼', { soup: 'false' }],
+    ['スープと麺', { yasai: 'NASHI' }],
+    ['ヤサイ少なめ', { yasai: 'SUKUNAME', abura: 'SUKUNAME', ninniku: 'SUKUNAME' }],
+    ['ヤサイ普通・カラメ', { yasai: 'FUTSU', abura: 'FUTSU', ninniku: 'FUTSU', karame: 'true' }],
+    ['ヤサイマシ・トッピング3種', { yasai: 'MASHI', abura: 'MASHI', ninniku: 'MASHI', tamanegi: 'true', cheese: 'true', uzura: 'true' }],
+    ['全部マシマシ', { yasai: 'MASHIMASHI', abura: 'MASHIMASHI', ninniku: 'MASHIMASHI', karame: 'true', tamanegi: 'true', cheese: 'true', uzura: 'true' }],
+  ];
+
+  function draw(mode) {
+    const row = document.getElementById('row');
+    row.innerHTML = '';
+    COMBOS.forEach(function (combo) {
+      const o = Object.assign({ w: 200 }, combo[1]);
+      window.BOWL_USE_IMAGES = false;
+      const svg = window.drawBowl(o);
+      window.BOWL_USE_IMAGES = true;
+      const images = window.drawBowl(o);
+      let inner;
+      if (mode === 'svg') {
+        inner = '<div>' + svg + '</div>';
+      } else if (mode === 'overlay') {
+        inner = '<div>' + svg + '</div><div style="opacity:0.6">' + images + '</div>';
+      } else {
+        inner = '<div>' + images + '</div>';
+      }
+      row.insertAdjacentHTML('beforeend', '<figure><div class="stack">' + inner + '</div><figcaption>' + combo[0] + '</figcaption></figure>');
+    });
+  }
+
+  document.querySelectorAll('input[name=mode]').forEach(function (input) {
+    input.addEventListener('change', function () { draw(input.value); });
+  });
+  draw('images');
+</script>
+</body>
+</html>

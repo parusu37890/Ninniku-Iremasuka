@@ -1,5 +1,6 @@
-// docs/design/bowl.js の写し。丼の仮の絵を描く。NIN-48 でリアルな部品の画像に差し替える。
-// 丼の仮の絵（SVG）を描く。本番では画像生成 AI で作ったリアルな部品の画像に差し替える。
+// 丼の絵を描く。docs/design/bowl.js（見本の仮の絵）の写しに、部品の画像に差し替える仕組みを足したもの（NIN-48）。
+// ふだんは仮の絵（SVG）を描く。images/bowl/ に部品の画像をそろえて USE_IMAGES を true にすると、画像を重ねて描く。
+// 部品の一覧、画像のファイル名と大きさ、画像生成 AI への指示文は docs/design/丼の画像.md にある。
 // 使い方: <div class="bowl" data-w="74" data-yasai="MASHI" data-ninniku="FUTSU" data-abura="SUKUNAME"
 //          data-karame="true" data-tamanegi="false" data-cheese="true" data-uzura="false"></div>
 // data-soup="false" で空の丼になる。量は NASHI / SUKUNAME / FUTSU / MASHI / MASHIMASHI。
@@ -28,7 +29,56 @@
     + '<path d="M50 52 l10 -8 M58 58 l12 -14 M70 48 l6 -12 M84 46 l-4 -14 M92 52 l-8 -16 M100 56 l-6 -12 M108 58 l-10 -10 M74 58 l4 -14 M62 40 l8 -6 M88 34 l-6 -6 M46 60 l8 -6 M114 60 l-8 -8 M80 30 l2 -8 M96 44 l6 -6" stroke="#FBF6E2" stroke-width="1.8"/></g>'
     + '<g fill="#E9DB8E"><circle cx="60" cy="44" r="1.6"/><circle cx="76" cy="36" r="1.6"/><circle cx="84" cy="32" r="1.6"/><circle cx="92" cy="36" r="1.6"/><circle cx="70" cy="58" r="1.6"/><circle cx="98" cy="48" r="1.6"/></g>';
 
+  // ---- 部品の画像に差し替える（NIN-48） ----
+
+  /** true にすると、仮の絵の代わりに部品の画像を重ねて描く。画像を全部そろえてから true にする。 */
+  const USE_IMAGES = false;
+  /** 部品の画像の置き場所（index.html から見た場所）。 */
+  const IMAGE_BASE = 'images/bowl/';
+
+  /** 確認用のページなどから切り替えられるように、window の値があればそちらを使う。 */
+  function useImages() {
+    return window.BOWL_USE_IMAGES !== undefined ? !!window.BOWL_USE_IMAGES : USE_IMAGES;
+  }
+
+  /**
+   * 部品の画像を1枚置く。座標は仮の絵と同じ（横 0〜160、縦 −24〜140）。
+   * (x, y) は部品の基準点、w は部品の幅。高さは画像の縦横の比で決まる。
+   * anchor が 'bottom' なら基準点は部品の下端の真ん中、'center' なら部品の真ん中。
+   */
+  function part(file, x, y, w, anchor) {
+    const base = window.BOWL_IMAGE_BASE || IMAGE_BASE;
+    const shift = anchor === 'bottom' ? '-100%' : '-50%';
+    return '<img src="' + base + file + '" alt="" draggable="false" style="position:absolute;max-width:none;pointer-events:none;'
+      + 'left:' + (x / 160 * 100).toFixed(2) + '%;top:' + ((y + 24) / 164 * 100).toFixed(2) + '%;'
+      + 'width:' + (w / 160 * 100).toFixed(2) + '%;transform:translate(-50%,' + shift + ')">';
+  }
+
+  /** 部品の画像を、仮の絵と同じ順番・同じ位置で重ねる（docs/design/bowl-parts.html の重ねる順番）。 */
+  function drawBowlImages(o) {
+    const w = Number(o.w || 320), h = Math.round(w * 164 / 160);
+    const soup = o.soup !== 'false';
+    const on = (v) => v === 'true';
+    const s = YASAI[o.yasai] || null;
+    const peak = s ? 62 - 44 * s[1] : 60;
+    let g = part('bowl.png', 80, 88, 144, 'center');
+    if (soup) {
+      g += part(on(o.karame) ? 'soup-karame.png' : 'soup.png', 80, 61.5, 128, 'center');
+      g += part('men.png', 80, 64, 116, 'center');
+      if (s) g += part('yasai-' + o.yasai.toLowerCase() + '.png', 80, 63, 96 * s[0], 'bottom');
+      if (on(o.karame) && s) g += part('karame.png', 80, peak + 6, 28, 'center');
+      if (on(o.cheese)) g += part('cheese.png', 64, s ? 62 - 44 * s[1] * 0.42 : 62, 30, 'center');
+      if (AMOUNT[o.abura]) g += part('abura.png', 80, peak + 3, 32 * AMOUNT[o.abura], 'center');
+      if (AMOUNT[o.ninniku]) g += part('ninniku.png', s ? 112 : 100, s ? 58 - 12 * s[1] : 60, 20 * AMOUNT[o.ninniku], 'center');
+      if (on(o.tamanegi)) g += part('tamanegi.png', 46, 68, 18, 'center');
+      if (on(o.uzura)) g += part('uzura.png', 114, 68, 26, 'center');
+    }
+    return '<span role="img" aria-label="' + (soup ? 'ラーメンの丼' : '空の丼') + '" style="position:relative;display:block;overflow:visible;'
+      + 'width:' + w + 'px;height:' + h + 'px">' + g + '</span>';
+  }
+
   function drawBowl(o) {
+    if (useImages()) return drawBowlImages(o);
     const w = Number(o.w || 320), h = Math.round(w * 164 / 160);
     const soup = o.soup !== 'false';
     const on = (v) => v === 'true';
