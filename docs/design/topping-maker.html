@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>トッピングの絵を作る</title>
+<style>
+  body { margin: 0; padding: 12px; background: #C9CFD2; font-family: 'Noto Sans JP', sans-serif; font-size: 13px; }
+  #view { display: grid; grid-template-columns: repeat(5, 236px); }
+</style>
+</head>
+<body>
+<!--
+  トッピングの素材（docs/design/toppings/）を、丼の画像に合わせて盛った絵を作るページ（NIN-48）。
+  素材の質感を残すため、1枚の素材をそのまま使う。ヤサイの山の丸みに沿って曲げ、影を付け、端に少しだけもやしをかぶせる。
+  画像を読み取るので、ファイルを直接開かず、リポジトリの直下で動かしたサーバーから開く。手順は 丼の画像.md の5章。
+-->
+<p><button id="make">作って確かめる</button> <button id="save">作って保存する</button> <span id="state"></span></p>
+<div id="view"></div>
+<script>
+const LEVELS = ['nashi', 'sukuname', 'futsu', 'mashi', 'mashimashi'];
+const AMOUNTS = ['sukuname', 'futsu', 'mashi', 'mashimashi'];
+const RAMEN = '/src/main/resources/static/images/bowl/';
+const PARTS = '/docs/design/toppings/';
+const W = 640, U = W / 144;                       // 丼の画像の幅と、座標1あたりの画素数（座標は bowl.js と同じ）
+const HEAD = 80;                                  // 山より高く積めるように、丼の画像の上に足す余白（画素）
+
+/**
+ * 具材を盛る場所。[横, 縦, 幅, 傾き（度）, 曲げ]。横と縦は具材の真ん中、幅も座標の単位。
+ * 曲げは、山の丸みに沿って左右の端を下げる強さ（具材の高さに対する割合）。強くすると素材が伸びて汚くなる。
+ * アブラは量ごとに広げる。高い山では、1枚を伸ばさず、上から下へ何枚か重ねる。
+ */
+const PLACE = {
+  nashi: {
+    abura: [[84, 62, 28, 0, 0], [83, 62, 41, 0, 0], [83, 63, 52, 0, 0], [83, 64, 63, 0, 0]],
+    cheese: [51, 68, 36, -4, 0], tamanegi: [47, 87, 35, 0, 0], ninniku: [113, 88, 33, 0, 0], uzura: [[78, 89], [70, 98], [86, 99]],
+  },
+  sukuname: {
+    abura: [[80, 60, 27, 0, 0.15], [80, 61, 39, 0, 0.2], [81, 62, 50, 0, 0.2], [81, 63, 61, 0, 0.2]],
+    cheese: [50, 71, 35, -8, 0], tamanegi: [47, 88, 35, 0, 0], ninniku: [113, 88, 33, 0, 0], uzura: [[78, 90], [70, 99], [86, 100]],
+  },
+  futsu: {
+    abura: [[80, 46, 28, 0, 0.3], [80, 49, 41, 0, 0.35], [81, 51, 53, 0, 0.4], [81, 54, 65, 0, 0.45]],
+    cheese: [51, 68, 35, -20, 0], tamanegi: [46, 87, 35, 0, 0], ninniku: [114, 87, 33, 0, 0], uzura: [[78, 90], [70, 99], [86, 100]],
+  },
+  mashi: {
+    abura: [
+      [[80, 18, 25, 0, 0.35]],
+      [[80, 19, 34, 0, 0.4], [89, 30, 24, 14, 0.2]],
+      [[80, 19, 36, 0, 0.4], [73, 32, 27, -12, 0.2], [91, 34, 32, 14, 0.2]],
+      [[80, 19, 38, 0, 0.4], [69, 35, 33, -14, 0.2], [94, 36, 36, 14, 0.2], [82, 45, 36, 0, 0.2]],
+    ],
+    cheese: [53, 58, 34, -30, 0], tamanegi: [41, 84, 34, -4, 0], ninniku: [117, 84, 33, 4, 0], uzura: [[79, 86], [70, 95], [86, 96]],
+  },
+  mashimashi: {
+    abura: [
+      [[80, -4, 20, 0, 0.4]],
+      [[80, -3, 25, 0, 0.45], [86, 8, 23, 16, 0.2]],
+      [[80, -3, 27, 0, 0.45], [74, 10, 23, -16, 0.2], [88, 12, 27, 18, 0.2]],
+      [[80, -3, 29, 0, 0.45], [72, 12, 28, -18, 0.2], [90, 13, 31, 18, 0.2], [81, 24, 33, 0, 0.2]],
+    ],
+    cheese: [55, 50, 32, -40, 0], tamanegi: [41, 82, 34, -5, 0], ninniku: [118, 82, 33, 5, 0], uzura: [[79, 84], [70, 93], [86, 94]],
+  },
+};
+const NINNIKU_SCALE = [0.66, 1, 1.22, 1.44];
+
+/** もやしがかぶさる強さと、色の調整。 */
+const LOOK = {
+  abura: { over: 0.8, tone: 'brightness(1.12) saturate(0.9)' },
+  ninniku: { over: 0.35, tone: 'none' },
+  tamanegi: { over: 0.35, tone: 'none' },
+  cheese: { over: 0.8, tone: 'none' },
+};
+
+function random(seed) {
+  let a = seed >>> 0;
+  return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+function hash(x, y, s) { let h = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1274126177); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function noise(x, y, s) {
+  const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g);
+  return (hash(i, j, s) * (1 - u) + hash(i + 1, j, s) * u) * (1 - v) + (hash(i, j + 1, s) * (1 - u) + hash(i + 1, j + 1, s) * u) * v;
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function canvas(w, h) { const c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h); return c; }
+async function load(url) { const i = new Image(); i.src = url; await i.decode(); return i; }
+function pixels(image, w, h) { const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(image, 0, 0, w, h); return g.getImageData(0, 0, w, h); }
+
+const cache = {};
+async function source(name) {
+  if (!cache[name]) { const image = await load(PARTS + name + '.png'); cache[name] = { image, data: pixels(image, image.naturalWidth, image.naturalHeight) }; }
+  return cache[name];
+}
+async function ramen(level) {
+  const key = 'ramen-' + level;
+  if (!cache[key]) { const image = await load(RAMEN + key + '.webp'); const box = canvas(W, image.naturalHeight + HEAD); box.getContext('2d').drawImage(image, 0, HEAD); cache[key] = { image: box, h: box.height, data: pixels(box, W, box.height) }; }
+  return cache[key];
+}
+
+/** 具材の端からの深さ。素材の不透明な所を大きくぼかし、端ほど 0、内側ほど 1 に近い値にする。 */
+function inner(layer) {
+  const c = canvas(layer.width, layer.height), g = c.getContext('2d', { willReadFrequently: true });
+  g.filter = 'blur(9px)';
+  g.drawImage(layer, 0, 0);
+  return g.getImageData(0, 0, c.width, c.height).data;
+}
+
+async function finish(level, layer, over, seed) {
+  const base = await ramen(level), h = base.h, deep = inner(layer);
+  const g = layer.getContext('2d', { willReadFrequently: true }), img = g.getImageData(0, 0, W, h), p = img.data, b = base.data.data;
+  const free = new Float32Array(W * h).fill(1);   // かぶさったもやしには影を落とさない
+  for (let y = 0; level !== 'nashi' && y < h; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      if (!p[i + 3]) continue;
+      const light = 0.3 * b[i] + 0.59 * b[i + 1] + 0.11 * b[i + 2];
+      // 端の近くだけ、下のもやしの明るい所を具材の上に出す
+      const edge = 1 - smooth(0.6, 0.86, deep[i + 3] / 255);
+      const strand = smooth(150, 170, light) * smooth(0.5, 0.56, noise(x / 26, y / 26, seed + 5)) * smooth(0.1, 0.4, edge * over);
+      p[i + 3] *= 1 - strand;
+      free[y * W + x] = 1 - strand;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  // 具材の山が落とす影
+  const out = canvas(W, h), o = out.getContext('2d', { willReadFrequently: true });
+  o.filter = 'brightness(0) blur(4px) opacity(0.5)';
+  o.drawImage(layer, 2, 5);
+  o.filter = 'none';
+  const dark = o.getImageData(0, 0, W, h);
+  for (let i = 0; i < W * h; i++) { dark.data[i * 4] = 48; dark.data[i * 4 + 1] = 26; dark.data[i * 4 + 2] = 8; dark.data[i * 4 + 3] *= free[i]; }
+  o.putImageData(dark, 0, 0);
+  o.globalCompositeOperation = 'destination-in';
+  o.drawImage(base.image, 0, 0);
+  o.globalCompositeOperation = 'source-over';
+  o.drawImage(layer, 0, 0);
+  return out;
+}
+
+/** 1枚の素材を、山の丸みに沿って曲げて盛る。 */
+async function heap(level, kind, spot, seed) {
+  const src = await source(kind), look = LOOK[kind], base = await ramen(level), top = 138 - base.h / U;
+  const layer = canvas(W, base.h), g = layer.getContext('2d', { willReadFrequently: true });
+  (Array.isArray(spot[0]) ? spot : [spot]).forEach(([x, y, wide, turn, bend]) => {
+    const w = Math.round(wide * U), h = Math.round(w * src.image.naturalHeight / src.image.naturalWidth), drop = h * bend;
+    const flat = canvas(w, h), f = flat.getContext('2d');
+    f.imageSmoothingQuality = 'high'; f.filter = look.tone;
+    f.drawImage(src.image, 0, 0, w, h);
+    const bent = canvas(w, h + drop), e = bent.getContext('2d');
+    for (let i = 0; i < w; i++) { const k = (i - w / 2) / (w / 2); e.drawImage(flat, i, 0, 1, h, i, drop * k * k, 1, h); }
+    g.save();
+    g.translate((x - 8) * U, (y - top) * U); g.rotate(turn * Math.PI / 180);
+    g.shadowColor = 'rgba(80,44,14,0.35)'; g.shadowBlur = 4; g.shadowOffsetY = 2;
+    g.drawImage(bent, -w / 2, -h / 2);
+    g.restore();
+  });
+  return finish(level, layer, look.over, seed);
+}
+
+/** うずら3つ。1つずつ切り出して寄せて置き、下の端をスープともやしに沈める。 */
+async function eggs(level, spots, seed) {
+  const src = await source('uzura'), base = await ramen(level), top = 138 - base.h / U, rnd = random(seed);
+  const layer = canvas(W, base.h), g = layer.getContext('2d', { willReadFrequently: true }), w = src.image.naturalWidth / 3, h = src.image.naturalHeight;
+  spots.forEach(([x, y], i) => {
+    const egg = canvas(w, h), e = egg.getContext('2d');
+    e.beginPath(); e.ellipse(w / 2, h / 2 - 1, w / 2 - 1.5, h / 2 - 3, 0, 0, Math.PI * 2); e.clip();
+    e.drawImage(src.image, -w * i, 0);
+    const shade = e.createLinearGradient(w * 0.3, 0, w * 0.75, h);
+    shade.addColorStop(0.6, 'rgba(150,96,44,0)'); shade.addColorStop(1, 'rgba(150,92,40,0.38)');
+    e.fillStyle = shade; e.fillRect(0, 0, w, h);
+    g.save();
+    g.translate((x - 8) * U, (y - top) * U); g.rotate([0.15, -0.5, 0.45][i] + (rnd() - 0.5) * 0.2);
+    g.shadowColor = 'rgba(50,26,8,0.65)'; g.shadowBlur = 6; g.shadowOffsetY = 3;
+    g.drawImage(egg, -w / 2, -h / 2);
+    g.restore();
+  });
+  return finish(level, layer, 0, seed);
+}
+
+/** 作る絵の一覧。[ファイル名, 量, 作る関数] */
+const JOBS = [];
+LEVELS.forEach((level, n) => {
+  const at = PLACE[level], seed = 100 * (n + 1);
+  AMOUNTS.forEach((amount, i) => {
+    const [x, y, wide, turn, bend] = at.ninniku, k = NINNIKU_SCALE[i];
+    JOBS.push(['abura-' + amount + '-on-' + level, () => heap(level, 'abura', at.abura[i], seed + i)]);
+    JOBS.push(['ninniku-' + amount + '-on-' + level, () => heap(level, 'ninniku', [x - (k - 1) * 10, y - (k - 1) * 8, wide * k, turn, bend], seed + 10)]);
+  });
+  JOBS.push(['cheese-on-' + level, () => heap(level, 'cheese', at.cheese, seed + 20)]);
+  JOBS.push(['tamanegi-on-' + level, () => heap(level, 'tamanegi', at.tamanegi, seed + 30)]);
+  JOBS.push(['uzura-on-' + level, () => eggs(level, at.uzura, seed + 40)]);
+});
+
+const made = {};
+/** 全部の絵を作る。save に送り先を渡すと、WebP にして1枚ずつ POST する。 */
+async function makeAll(save) {
+  let bytes = 0;
+  for (const [name, make] of JOBS) {
+    made[name] = await make();
+    if (save) {
+      const blob = await new Promise((ok) => made[name].toBlob(ok, 'image/webp', 0.82));
+      bytes += blob.size;
+      const res = await fetch(save + name + '.webp', { method: 'POST', body: blob });
+      if (!res.ok) throw new Error(name + ' を保存できません');
+    }
+  }
+  return { files: JOBS.length, bytes };
+}
+
+/** できた絵を丼に重ねて見せる。amounts は並べる行（量）。 */
+async function show(amounts) {
+  const view = document.getElementById('view');
+  view.innerHTML = '';
+  for (const amount of amounts) {
+    for (const level of LEVELS) {
+      const base = await ramen(level), c = canvas(W, 700), g = c.getContext('2d');
+      const y = 695 - base.h;
+      g.drawImage(base.image, 0, y);
+      for (const name of ['cheese-on-' + level, 'abura-' + amount + '-on-' + level, 'tamanegi-on-' + level, 'uzura-on-' + level, 'ninniku-' + amount + '-on-' + level]) g.drawImage(made[name], 0, y);
+      c.style.width = '232px';
+      view.append(c);
+    }
+  }
+}
+
+async function start(save) {
+  const state = document.getElementById('state');
+  state.textContent = '作っています…';
+  try {
+    const result = await makeAll(save);
+    await show(AMOUNTS);
+    state.textContent = result.files + '枚' + (save ? 'を保存しました（' + Math.round(result.bytes / 1024) + 'KB）' : 'できました（まだ保存していません）');
+  } catch (e) { state.textContent = '失敗しました: ' + e.message; }
+}
+document.getElementById('make').addEventListener('click', () => start());
+document.getElementById('save').addEventListener('click', () => start('/save/'));
+</script>
+</body>
+</html>

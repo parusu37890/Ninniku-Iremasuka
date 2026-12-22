@@ -201,6 +201,47 @@ class ScreenTest {
 	}
 
 	@Test
+	@DisplayName("丼の画像は、どの組み合わせでも欠けずに出て、全部で 2MB より軽く、読み上げの文字も正しい（NIN-48）")
+	void bowlImages() {
+		Screen screen = open(Device.PORTRAIT);
+		screen.page().navigate("http://localhost:" + port + "/");
+
+		@SuppressWarnings("unchecked")
+		Map<String, Object> result = (Map<String, Object>) screen.page().evaluate("""
+				async () => {
+				  const box = document.createElement('div');
+				  let html = window.drawBowl({ w: 74, soup: 'false' });
+				  const amounts = ['NASHI', 'SUKUNAME', 'FUTSU', 'MASHI', 'MASHIMASHI'];
+				  for (const yasai of amounts) {
+				    for (const amount of amounts) {
+				      for (const flag of ['false', 'true']) {
+				        html += window.drawBowl({ w: 74, yasai, karame: flag, ninniku: amount, abura: amount,
+				          tamanegi: flag, cheese: flag, uzura: flag });
+				      }
+				    }
+				  }
+				  box.innerHTML = html;
+				  const urls = [...new Set([...box.querySelectorAll('img')].map((img) => img.src))];
+				  const missing = [];
+				  let bytes = 0;
+				  for (const url of urls) {
+				    const res = await fetch(url);
+				    const body = await res.blob();
+				    bytes += body.size;
+				    if (!res.ok || !(await createImageBitmap(body).catch(() => null))) missing.push(url);
+				  }
+				  const labels = [...new Set([...box.querySelectorAll('[role=img]')].map((e) => e.getAttribute('aria-label')))];
+				  return { files: urls.length, missing, bytes, labels };
+				}""");
+
+		// 空の丼1 ＋ ラーメン（ヤサイ5段階×カラメ2）＋ ヤサイ5段階ごとに（アブラ4・ニンニク4・チーズ・玉ねぎ・うずら）
+		assertThat(result.get("files")).isEqualTo(1 + 10 + 5 * 11);
+		assertThat((List<?>) result.get("missing")).isEmpty();
+		assertThat(result.get("labels")).isEqualTo(List.of("空の丼", "ラーメンの丼"));
+		assertThat(((Number) result.get("bytes")).longValue()).isLessThan(2_000_000);
+	}
+
+	@Test
 	@DisplayName("向きを変えると配置が替わり、営業は止まらず、ドラッグの途中なら取り消す")
 	void rotate() {
 		Screen screen = running(Device.PORTRAIT);
