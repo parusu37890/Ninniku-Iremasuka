@@ -2,6 +2,7 @@ package io.github.parusu37890.ninniku.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.entry;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -233,6 +234,19 @@ class PlateTest {
 			game.advance(20_000);
 
 			assertViolation(() -> game.plate(1, 1, "c2"), RuleViolation.Code.BOWL_IN_USE);
+		}
+
+		@Test
+		@DisplayName("退店の丼に入れてあった具材は、そのまま残る")
+		void ingredientsRemain() {
+			Game game = gameWithReadyNoodle();
+			game.plate(1, 1, "c1");
+			game.putIngredient(1, Ingredient.YASAI, Amount.MASHI);
+
+			game.advance(85_000);
+
+			assertThat(game.bowl(1).state()).isEqualTo(BowlState.ABANDONED);
+			assertThat(game.bowl(1).ingredients()).containsExactly(entry(Ingredient.YASAI, Amount.MASHI));
 		}
 	}
 }

@@ -8,6 +8,8 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** 提供する・丼を捨てる（詳細設計 3.5・4.2・5.2・5.4、受け入れ条件 8・9・20・21）。 */
 class ServeTest {
@@ -114,6 +116,32 @@ class ServeTest {
 
 			assertThat(lastEvent(game).type()).isEqualTo(EventType.SERVE_CORRECT);
 		}
+
+		@Test
+		@DisplayName("期限を過ぎた客（OVERDUE）に出しても、基本点は減らず、アウトにもならない")
+		void overdueCustomerGetsFullScore() {
+			Game game = gameWithTwoCustomers();
+			game.discardNoodle(2);
+			game.plate(1, 1, "c1");
+			fill(game, 1, CHEESE_ORDER);
+			game.advance(45_000);
+			assertThat(game.seat(1).customer().state()).isEqualTo(CustomerState.OVERDUE);
+
+			game.serve(1, "c1");
+
+			assertThat(game.score()).isEqualTo(100);
+			assertThat(game.outs()).isZero();
+		}
+
+		@Test
+		@DisplayName("出したあとは、その客の期限でアウトにならない")
+		void servedCustomerNeverTimesOut() {
+			Game game = served();
+
+			game.advance(60_000);
+
+			assertThat(game.outs()).isZero();
+		}
 	}
 
 	@Nested
@@ -171,6 +199,38 @@ class ServeTest {
 
 			assertThat(game.seat(1).customer()).isNull();
 			assertThat(game.outs()).isZero();
+		}
+
+		@Test
+		@DisplayName("SERVE_WRONG の出来事に、−50 と客・麺・丼・席が入る")
+		void event() {
+			Game game = gameWithTwoCustomers();
+			game.plate(1, 2, "c1");
+
+			game.serve(2, "c1");
+
+			assertThat(lastEvent(game)).isEqualTo(new GameEvent(
+					5, 50_000, EventType.SERVE_WRONG, -50, "c1", "n1", null, 2, 1, null));
+		}
+
+		@ParameterizedTest(name = "{0}")
+		@EnumSource(Ingredient.class)
+		@DisplayName("どの具材でも、1つだけ違えば SERVE_WRONG")
+		void anySingleDifference(Ingredient ingredient) {
+			Game game = gameWithTwoCustomers();
+			game.plate(1, 1, "c1");
+			fill(game, 1, CHEESE_ORDER);
+			// ヤサイ・ニンニク・アブラは頼まれていない量にし、ほかは付ける・付けないを逆にする
+			Amount different = switch (ingredient) {
+				case YASAI, NINNIKU, ABURA -> Amount.MASHIMASHI;
+				case CHEESE -> Amount.NASHI;
+				case KARAME, TAMANEGI, UZURA -> Amount.ARI;
+			};
+			game.putIngredient(1, ingredient, different);
+
+			game.serve(1, "c1");
+
+			assertThat(lastEvent(game).type()).isEqualTo(EventType.SERVE_WRONG);
 		}
 	}
 
@@ -230,6 +290,20 @@ class ServeTest {
 
 			assertThat(lastEvent(game).type()).isEqualTo(EventType.SERVE_CORRECT);
 			assertThat(game.bowl(1).state()).isEqualTo(BowlState.EMPTY);
+		}
+
+		@Test
+		@DisplayName("別の丼を受け取って退店になった丼も、麺と具材は残る")
+		void receiversOtherBowlKeepsContents() {
+			Game game = gameWithTwoCustomers();
+			game.plate(1, 1, "c1");
+			game.plate(2, 2, "c2");
+			game.putIngredient(2, Ingredient.ABURA, Amount.MASHI);
+
+			game.serve(1, "c2");
+
+			assertThat(game.bowl(2).noodleId()).isEqualTo("n2");
+			assertThat(game.bowl(2).ingredients()).isEqualTo(Map.of(Ingredient.ABURA, Amount.MASHI));
 		}
 	}
 
@@ -391,6 +465,22 @@ class ServeTest {
 			assertThat(result.baseTotal() + result.noodleSoggy().points() + result.serveWrong().points())
 					.isEqualTo(game.score())
 					.isEqualTo(35);
+		}
+
+		@Test
+		@DisplayName("麺が2杯伸びたら2回と数え、スコアがマイナスでも内訳の合計と合う")
+		void negativeScoreWithTwoSoggyNoodles() {
+			Game game = gameWithTwoCustomers();
+			game.advance(17_000);
+			game.discardNoodle(1);
+			game.discardNoodle(2);
+			game.advance(300_000);
+			GameResult result = game.result();
+
+			assertThat(result.noodleSoggy()).isEqualTo(new GameResult.Penalty(2, -20));
+			assertThat(result.baseTotal() + result.noodleSoggy().points() + result.serveWrong().points())
+					.isEqualTo(game.score())
+					.isEqualTo(-20);
 		}
 	}
 }

@@ -91,6 +91,74 @@ class AssignBowlTest {
 
 			assertThat(game.bowl(1).state()).isEqualTo(BowlState.EMPTY);
 		}
+
+		@Test
+		@DisplayName("客なしの丼には、客を指定しても麺を入れられない（BOWL_IN_USE）")
+		void bowlInUseEvenWithCustomer() {
+			Game game = gameWithUnassignedBowl();
+
+			assertViolation(() -> game.plate(2, 1, "c1"), RuleViolation.Code.BOWL_IN_USE);
+		}
+
+		@Test
+		@DisplayName("客が決まっている丼には、客を選ばなくても麺を入れられない（BOWL_IN_USE）")
+		void assignedBowlInUse() {
+			Game game = gameWithReadyNoodles();
+			game.plate(1, 1, "c1");
+
+			assertViolation(() -> game.plate(2, 1, null), RuleViolation.Code.BOWL_IN_USE);
+		}
+
+		@Test
+		@DisplayName("退店の丼には、客を選ばなくても麺を入れられない（BOWL_IN_USE）")
+		void abandonedBowlInUse() {
+			Game game = gameWithReadyNoodles();
+			game.plate(1, 1, "c1");
+			game.advance(85_000);
+			assertThat(game.bowl(1).state()).isEqualTo(BowlState.ABANDONED);
+			game.boil(1);
+			game.advance(20_000);
+
+			assertViolation(() -> game.plate(1, 1, null), RuleViolation.Code.BOWL_IN_USE);
+		}
+
+		@Test
+		@DisplayName("客を選ばなくても、空のざる（ZARU_EMPTY）とゆで中の麺（NOT_BOILED）は断る")
+		void checksZaruWithoutCustomer() {
+			Game game = gameWithReadyNoodles();
+			game.boil(4);
+
+			assertViolation(() -> game.plate(3, 1, null), RuleViolation.Code.ZARU_EMPTY);
+			assertViolation(() -> game.plate(4, 1, null), RuleViolation.Code.NOT_BOILED);
+		}
+
+		@Test
+		@DisplayName("客なしの丼には、NASHI でも断る（NO_CUSTOMER）")
+		void noIngredientsEvenNashi() {
+			Game game = gameWithUnassignedBowl();
+
+			assertViolation(() -> game.putIngredient(1, Ingredient.YASAI, Amount.NASHI), RuleViolation.Code.NO_CUSTOMER);
+		}
+
+		@Test
+		@DisplayName("客なしの丼を席にいない客へ出そうとしたら、NO_CUSTOMER を先に返す")
+		void serveChecksBowlFirst() {
+			Game game = gameWithUnassignedBowl();
+
+			assertViolation(() -> game.serve(1, "c9"), RuleViolation.Code.NO_CUSTOMER);
+		}
+
+		@Test
+		@DisplayName("客が期限切れで帰っても、客なしの丼は変わらない")
+		void staysWhenCustomerLeaves() {
+			Game game = gameWithUnassignedBowl();
+
+			game.advance(85_000);
+
+			assertThat(game.outs()).isEqualTo(1);
+			assertThat(game.bowl(1).state()).isEqualTo(BowlState.UNASSIGNED);
+			assertThat(game.bowl(1).noodleId()).isEqualTo("n1");
+		}
 	}
 
 	@Nested
@@ -183,6 +251,36 @@ class AssignBowlTest {
 			game.pause(PauseReason.MANUAL);
 
 			assertViolation(() -> game.assignBowl(1, "c1"), RuleViolation.Code.NOT_RUNNING);
+		}
+
+		@Test
+		@DisplayName("退店の丼で客もいなければ、BOWL_ASSIGNED を先に返す")
+		void checksAbandonedBeforeCustomer() {
+			Game game = gameWithReadyNoodles();
+			game.plate(1, 1, "c1");
+			game.advance(85_000);
+
+			assertViolation(() -> game.assignBowl(1, "c9"), RuleViolation.Code.BOWL_ASSIGNED);
+		}
+
+		@Test
+		@DisplayName("断られたら、丼は客なしのまま")
+		void nothingChangesWhenRejected() {
+			Game game = gameWithUnassignedBowl();
+
+			assertViolation(() -> game.assignBowl(1, "c9"), RuleViolation.Code.CUSTOMER_NOT_SEATED);
+
+			assertThat(game.bowl(1).state()).isEqualTo(BowlState.UNASSIGNED);
+			assertThat(game.bowl(1).customerId()).isNull();
+		}
+
+		@Test
+		@DisplayName("ひも付けた客は丼を持っている客になり、2つ目の麺は入れられない（ALREADY_HAS_BOWL）")
+		void assignedCustomerHasBowl() {
+			Game game = gameWithUnassignedBowl();
+			game.assignBowl(1, "c1");
+
+			assertViolation(() -> game.plate(2, 2, "c1"), RuleViolation.Code.ALREADY_HAS_BOWL);
 		}
 	}
 }

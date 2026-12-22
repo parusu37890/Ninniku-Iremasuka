@@ -4,9 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
+import java.util.List;
+import java.util.stream.Stream;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** 具材を入れる・直す・外す（詳細設計 3.5・4.2・5.2・5.4、受け入れ条件 7）。 */
 class PutIngredientTest {
@@ -107,6 +113,28 @@ class PutIngredientTest {
 
 			assertThat(game.bowl(1).ingredients()).containsEntry(Ingredient.ABURA, Amount.MASHI);
 		}
+
+		/** コールの全選択肢とトッピング3種（受け入れ条件 7）。 */
+		static Stream<Arguments> allChoices() {
+			return Stream.concat(
+					Stream.of(Ingredient.YASAI, Ingredient.NINNIKU, Ingredient.ABURA)
+							.flatMap(ingredient -> Stream
+									.of(Amount.SUKUNAME, Amount.FUTSU, Amount.MASHI, Amount.MASHIMASHI)
+									.map(amount -> Arguments.of(ingredient, amount))),
+					Stream.of(Ingredient.KARAME, Ingredient.TAMANEGI, Ingredient.CHEESE, Ingredient.UZURA)
+							.map(ingredient -> Arguments.of(ingredient, Amount.ARI)));
+		}
+
+		@ParameterizedTest(name = "{0} {1}")
+		@MethodSource("allChoices")
+		@DisplayName("コールの全選択肢とトッピング3種を入れられる")
+		void putsEveryChoice(Ingredient ingredient, Amount amount) {
+			Game game = gameWithPlatedBowl();
+
+			game.putIngredient(1, ingredient, amount);
+
+			assertThat(game.bowl(1).ingredients()).containsExactly(entry(ingredient, amount));
+		}
 	}
 
 	@Nested
@@ -154,6 +182,17 @@ class PutIngredientTest {
 
 			assertThatThrownBy(() -> game.putIngredient(5, Ingredient.YASAI, Amount.FUTSU))
 					.isInstanceOf(IllegalArgumentException.class);
+		}
+
+		@Test
+		@DisplayName("ヤサイ・ニンニク・アブラに ARI は入れられない")
+		void callDoesNotAcceptAri() {
+			Game game = gameWithPlatedBowl();
+
+			for (Ingredient ingredient : List.of(Ingredient.YASAI, Ingredient.NINNIKU, Ingredient.ABURA)) {
+				assertThatThrownBy(() -> game.putIngredient(1, ingredient, Amount.ARI))
+						.isInstanceOf(IllegalArgumentException.class);
+			}
 		}
 	}
 }

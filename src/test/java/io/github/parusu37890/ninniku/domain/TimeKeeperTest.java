@@ -178,6 +178,19 @@ class TimeKeeperTest {
 
 			assertThat(over.phase()).isEqualTo(Phase.GAME_OVER);
 		}
+
+		@Test
+		@DisplayName("手動の一時停止中に2秒以上あいても、止まった理由は MANUAL のまま")
+		void keepsManualReason() {
+			TimeKeeper keeper = realTime();
+			pollEverySecond(keeper, 4);
+			game.pause(PauseReason.MANUAL);
+
+			clock.tick(30_000);
+			keeper.catchUp(game);
+
+			assertThat(game.pauseReason()).isEqualTo(PauseReason.MANUAL);
+		}
 	}
 
 	@Nested

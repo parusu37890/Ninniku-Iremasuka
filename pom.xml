@@ -28,6 +28,7 @@
 	</scm>
 	<properties>
 		<java.version>25</java.version>
+		<playwright.version>1.66.1</playwright.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -47,6 +48,13 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-webmvc-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- 画面のシステムテスト（詳細設計 10.1 の ST） -->
+		<dependency>
+			<groupId>com.microsoft.playwright</groupId>
+			<artifactId>playwright</artifactId>
+			<version>${playwright.version}</version>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

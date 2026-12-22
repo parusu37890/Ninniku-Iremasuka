@@ -99,6 +99,18 @@ class DeadlineTest {
 			assertThat(customer(game, "c1").deadlineRemainingMs()).isEqualTo(-100);
 			assertThat(customer(game, "c1").state()).isEqualTo(CustomerState.OVERDUE);
 		}
+
+		@Test
+		@DisplayName("期限を過ぎても、帰るまでの15秒は減点もアウトもない")
+		void noPenaltyWhileOverdue() {
+			Game game = gameWithOneCustomer();
+
+			game.advance(104_900);
+
+			assertThat(customer(game, "c1").state()).isEqualTo(CustomerState.OVERDUE);
+			assertThat(game.score()).isZero();
+			assertThat(eventTypes(game)).containsExactly(EventType.CUSTOMER_ARRIVED);
+		}
 	}
 
 	@Nested
@@ -160,6 +172,17 @@ class DeadlineTest {
 
 			assertThat(eventTypes(game)).contains(EventType.CUSTOMER_TURNED_AWAY);
 			assertThat(customer(game, "c7")).isNotNull();
+		}
+
+		@Test
+		@DisplayName("同じ刻みに2人が期限切れになったら、座った順ではなく席の番号順に帰る")
+		void leavesInSeatOrder() {
+			// c1（席5、時刻0）と c2（席2、時刻100）は、どちらも時刻105000で帰る。
+			Game game = runningGame(ScriptedCustomerSource.every(RARELY).intervals(100).seats(5, 2));
+
+			game.advance(105_000);
+
+			assertThat(game.eventsSince(2)).extracting(GameEvent::seat).containsExactly(2, 5);
 		}
 	}
 
@@ -240,6 +263,25 @@ class DeadlineTest {
 			assertThatThrownBy(game::resume)
 					.isInstanceOfSatisfying(RuleViolation.class,
 							violation -> assertThat(violation.code()).isEqualTo(RuleViolation.Code.GAME_OVER));
+		}
+
+		@Test
+		@DisplayName("3アウト目が出た刻みに来るはずの客は、座らない")
+		void noArrivalInLastTick() {
+			// 4人目は時刻 200 + 104900 = 105100（3アウト目の刻み）に来る予定にする。
+			Game game = runningGame(ScriptedCustomerSource.every(RARELY).intervals(100, 100, 104_900));
+
+			game.advance(105_100);
+
+			assertThat(eventTypes(game)).filteredOn(EventType.CUSTOMER_ARRIVED::equals).hasSize(3);
+			assertThat(game.eventsSince(6)).containsExactly(new GameEvent(
+					7, 105_100, EventType.GAME_OVER, null, null, null, null, null, null, null));
+		}
+
+		@Test
+		@DisplayName("アウトになっても、点数は減らない")
+		void outsDoNotReduceScore() {
+			assertThat(gameEndingWithThreeOuts().score()).isZero();
 		}
 	}
 

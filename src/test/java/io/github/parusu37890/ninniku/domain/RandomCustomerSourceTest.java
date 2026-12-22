@@ -4,14 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** 乱数で客を出す（詳細設計 7章・10.2、受け入れ条件 15）。 */
 class RandomCustomerSourceTest {
@@ -117,5 +120,73 @@ class RandomCustomerSourceTest {
 	@DisplayName("シードが違うと、客の流れが変わる")
 	void differentSeedDifferentFlow() {
 		assertThat(play(1, this::busyScript)).isNotEqualTo(play(2, this::busyScript));
+	}
+
+	@Test
+	@DisplayName("来店の間隔は、0.7〜1.3倍の中でかたよらずに散らばる")
+	void intervalIsUniform() {
+		RandomCustomerSource source = new RandomCustomerSource(rules, 42);
+		int n = 12_000;
+		int[] buckets = new int[4];
+
+		for (int i = 0; i < n; i++) {
+			// 14000〜26000 を3秒ずつの4つに分ける
+			buckets[Math.min((source.nextArrivalIntervalMs(0) - 14_000) / 3_000, 3)]++;
+		}
+
+		assertThat(buckets).satisfies(counts -> {
+			for (int count : counts) {
+				assertThat(count).isBetween(n / 4 - 300, n / 4 + 300);
+			}
+		});
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(Ingredient.class)
+	@DisplayName("7つの具材のどれも、決めた割合で注文に入る")
+	void everyIngredientFollowsDistribution(Ingredient ingredient) {
+		RandomCustomerSource source = new RandomCustomerSource(rules, 11);
+		Map<Amount, Integer> counts = new EnumMap<>(Amount.class);
+		int n = 8_000;
+
+		for (int i = 0; i < n; i++) {
+			counts.merge(source.nextOrder().items().getOrDefault(ingredient, Amount.NASHI), 1, Integer::sum);
+		}
+
+		Set<Amount> choices = switch (ingredient) {
+			case YASAI, NINNIKU, ABURA -> Set.of(Amount.SUKUNAME, Amount.FUTSU, Amount.MASHI, Amount.MASHIMASHI);
+			case KARAME, TAMANEGI, CHEESE, UZURA -> Set.of(Amount.ARI, Amount.NASHI);
+		};
+		int expected = n / choices.size();
+		assertThat(counts.keySet()).isEqualTo(choices);
+		assertThat(counts.values()).allSatisfy(count -> assertThat(count).isBetween(expected - 300, expected + 300));
+	}
+
+	@Test
+	@DisplayName("席は、空いている席からかたよらずに選ぶ")
+	void seatsAreUniform() {
+		RandomCustomerSource source = new RandomCustomerSource(rules, 3);
+		Map<Integer, Integer> counts = new HashMap<>();
+		int n = 6_000;
+
+		for (int i = 0; i < n; i++) {
+			counts.merge(source.chooseSeat(List.of(1, 2, 3, 4, 5, 6)), 1, Integer::sum);
+		}
+
+		assertThat(counts).hasSize(6);
+		assertThat(counts.values()).allSatisfy(count -> assertThat(count).isBetween(n / 6 - 200, n / 6 + 200));
+	}
+
+	@Test
+	@DisplayName("来店や席の乱数を引いても、注文の流れは変わらない")
+	void ordersAreIndependent() {
+		RandomCustomerSource onlyOrders = new RandomCustomerSource(rules, 99);
+		RandomCustomerSource mixed = new RandomCustomerSource(rules, 99);
+
+		for (int i = 0; i < 50; i++) {
+			mixed.nextArrivalIntervalMs(0);
+			mixed.chooseSeat(List.of(1, 2, 3));
+			assertThat(mixed.nextOrder()).isEqualTo(onlyOrders.nextOrder());
+		}
 	}
 }

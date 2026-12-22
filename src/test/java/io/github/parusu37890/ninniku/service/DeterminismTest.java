@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -14,6 +18,7 @@ import io.github.parusu37890.ninniku.domain.BowlState;
 import io.github.parusu37890.ninniku.domain.ClockType;
 import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.MutableClock;
+import io.github.parusu37890.ninniku.domain.PauseReason;
 import io.github.parusu37890.ninniku.domain.Phase;
 import io.github.parusu37890.ninniku.domain.RuleViolation;
 import io.github.parusu37890.ninniku.domain.TestRules;
@@ -120,6 +125,70 @@ class DeterminismTest {
 			action.run();
 		} catch (RuleViolation ignored) {
 			// 断られても時間は進む（詳細設計 5.2）。台本の一部として流す
+		}
+	}
+
+	@ParameterizedTest(name = "シード {0}")
+	@ValueSource(longs = { 0L, 1L, 42L, 12_345L, 9_007_199_254_740_991L })
+	@DisplayName("すべての操作をでたらめな順に混ぜても、同じ操作の列なら結果が同じ")
+	void sameSeedSameResultWithEveryOperation(long seed) {
+		Set<String> succeeded = new TreeSet<>();
+		String first = playRandomly(seed, succeeded);
+		String second = playRandomly(seed, new TreeSet<>());
+
+		// 断られてばかりの台本では確かめたことにならないので、どの操作も1回は成功していることを見る
+		assertThat(succeeded).containsExactlyInAnyOrder("boil", "discardNoodle", "plate", "plateWithoutCustomer",
+				"assign", "put", "serve", "discardBowl", "pause", "resume");
+		assertThat(service.get(first, 0)).usingRecursiveComparison().ignoringFields("gameId")
+				.isEqualTo(service.get(second, 0));
+	}
+
+	/** 操作の種類・番号・進める時間を、シードから決まる乱数で選ぶ台本。成功した操作の名前を succeeded に入れる。 */
+	private String playRandomly(long seed, Set<String> succeeded) {
+		Random random = new Random(seed);
+		String id = service.start(ClockType.MANUAL, seed).gameId();
+		service.advance(id, 3_000);
+		for (int step = 0; step < MAX_STEPS; step++) {
+			int zaru = random.nextInt(1, 5);
+			int bowl = random.nextInt(1, 5);
+			Ingredient ingredient = Ingredient.values()[random.nextInt(Ingredient.values().length)];
+			Amount amount = ingredient.isCall() ? Amount.MASHI : Amount.ARI;
+			List<String> seated = service.get(id, 0).seats().stream()
+					.map(SeatResponse::customer).filter(Objects::nonNull).map(customer -> customer.id()).toList();
+			String customerId = seated.isEmpty() ? "c1" : seated.get(random.nextInt(seated.size()));
+			int dice = random.nextInt(100);
+			if (dice < 25) {
+				attempt("boil", succeeded, () -> service.boil(id, zaru));
+			} else if (dice < 27) {
+				attempt("discardNoodle", succeeded, () -> service.discardNoodle(id, zaru));
+			} else if (dice < 42) {
+				attempt("plate", succeeded, () -> service.plate(id, zaru, bowl, customerId));
+			} else if (dice < 57) {
+				attempt("plateWithoutCustomer", succeeded, () -> service.plate(id, zaru, bowl, null));
+			} else if (dice < 72) {
+				attempt("assign", succeeded, () -> service.assignBowl(id, bowl, customerId));
+			} else if (dice < 87) {
+				attempt("put", succeeded, () -> service.putIngredient(id, bowl, ingredient, amount));
+			} else if (dice < 95) {
+				attempt("serve", succeeded, () -> service.serve(id, bowl, customerId));
+			} else if (dice < 98) {
+				attempt("discardBowl", succeeded, () -> service.discardBowl(id, bowl));
+			} else {
+				attempt("pause", succeeded, () -> service.pause(id, PauseReason.MANUAL));
+				attempt("resume", succeeded, () -> service.resume(id));
+			}
+			// 100ミリ秒の倍数でない時間も混ぜる（端数の繰り越しも同じになる）
+			service.advance(id, random.nextInt(1, 600));
+		}
+		return id;
+	}
+
+	private static void attempt(String name, Set<String> succeeded, Runnable action) {
+		try {
+			action.run();
+			succeeded.add(name);
+		} catch (RuleViolation ignored) {
+			// 断られることも台本の一部
 		}
 	}
 }

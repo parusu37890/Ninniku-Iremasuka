@@ -1,6 +1,13 @@
 spring:
   application:
     name: ninniku
+  jackson:
+    # 本文の型の誤りは 400 で断る（詳細設計 5.3）。初期設定では、enum に数字、整数に小数を送っても受け取ってしまう
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+    deserialization:
+      accept-float-as-int: false
 game:
   rules:
     base-score: 100                # 基本点

@@ -1,6 +1,7 @@
 package io.github.parusu37890.ninniku.dto.response;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
 import java.util.List;
@@ -98,5 +99,19 @@ class GameStateResponseTest {
 		assertThat(GameStateResponse.of(session, game.eventsSince(0)).events()).hasSize(1);
 		assertThat(GameStateResponse.of(session, null).events()).isNull();
 		assertThat(GameStateResponse.of(session, List.of()).events()).isEmpty();
+	}
+
+	@Test
+	@DisplayName("終わったら、失点の理由とアウトの回数を、0回の項目も入れて写す")
+	void resultAfterGameOver() {
+		game.advance(3_000 + 600_000);
+
+		ResultResponse result = GameStateResponse.of(session, null).result();
+
+		assertThat(result.baseTotal()).isZero();
+		assertThat(result.penalties()).containsExactly(
+				entry("NOODLE_SOGGY", new ResultResponse.PenaltyResponse(0, 0)),
+				entry("SERVE_WRONG", new ResultResponse.PenaltyResponse(0, 0)));
+		assertThat(result.outs()).containsExactly(entry("DEADLINE", 3));
 	}
 }

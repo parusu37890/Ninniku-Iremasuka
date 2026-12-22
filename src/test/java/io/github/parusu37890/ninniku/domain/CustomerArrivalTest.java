@@ -187,4 +187,27 @@ class CustomerArrivalTest {
 		assertThat(game.eventsSince(1)).extracting(GameEvent::seq).containsExactly(2L, 3L);
 		assertThat(game.eventsSince(3)).isEmpty();
 	}
+
+	@Test
+	@DisplayName("満席で入店しなかった客は、アウトに数えない")
+	void turnedAwayIsNotOut() {
+		Game game = runningGame(ScriptedCustomerSource.every(1_000));
+
+		game.advance(6_000);
+
+		assertThat(game.eventsSince(6)).containsExactly(new GameEvent(
+				7, 6_000, EventType.CUSTOMER_TURNED_AWAY, null, null, null, null, null, null, null));
+		assertThat(game.outs()).isZero();
+	}
+
+	@Test
+	@DisplayName("来店の間隔は、来店したときのゲーム内の時刻をもとに決める（時間とともに短くなる）")
+	void intervalDependsOnCurrentTime() {
+		ScriptedCustomerSource source = ScriptedCustomerSource.every(20_000);
+		Game game = runningGame(source);
+
+		game.advance(40_000);
+
+		assertThat(source.askedAtMs).containsExactly(0L, 20_000L, 40_000L);
+	}
 }

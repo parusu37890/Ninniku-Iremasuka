@@ -161,6 +161,19 @@ class ZaruTest {
 
 			assertViolation(() -> game.boil(1), RuleViolation.Code.GAME_OVER);
 		}
+
+		@Test
+		@DisplayName("同じ刻みにゆで上がったら、ゆで始めた順ではなくざるの番号順に、4つとも知らせる")
+		void boiledEventsInZaruOrder() {
+			Game game = runningGame();
+			for (int no = 4; no >= 1; no--) {
+				game.boil(no);
+			}
+
+			game.advance(20_000);
+
+			assertThat(eventsOf(game, EventType.NOODLE_BOILED)).extracting(GameEvent::zaru).containsExactly(1, 2, 3, 4);
+		}
 	}
 
 	@Nested
@@ -260,6 +273,28 @@ class ZaruTest {
 			game.advance(29_900);
 
 			assertThat(game.zaru(1).state()).isEqualTo(ZaruState.SOGGY);
+		}
+
+		@Test
+		@DisplayName("自動で捨てても、アウトにはならない")
+		void autoDiscardIsNotOut() {
+			Game game = gameWithReadyNoodle();
+
+			game.advance(30_000);
+
+			assertThat(game.outs()).isZero();
+		}
+
+		@Test
+		@DisplayName("同じざるで次にゆでた麺は、減点の上限（−75）を始めから数え直す")
+		void penaltyCapIsPerNoodle() {
+			Game game = gameWithReadyNoodle();
+			game.advance(30_000);
+
+			game.boil(1);
+			game.advance(20_000 + 30_000);
+
+			assertThat(game.score()).isEqualTo(-150);
 		}
 	}
 

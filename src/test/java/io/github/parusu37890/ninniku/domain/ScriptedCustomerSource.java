@@ -26,6 +26,8 @@ final class ScriptedCustomerSource implements CustomerSource {
 
 	/** chooseSeat に渡された「空いている席の番号」の記録。 */
 	final List<List<Integer>> offeredSeats = new ArrayList<>();
+	/** nextArrivalIntervalMs に渡された「今のゲーム内の時刻」の記録。 */
+	final List<Long> askedAtMs = new ArrayList<>();
 
 	private ScriptedCustomerSource(int defaultIntervalMs) {
 		this.defaultIntervalMs = defaultIntervalMs;
@@ -56,6 +58,7 @@ final class ScriptedCustomerSource implements CustomerSource {
 
 	@Override
 	public int nextArrivalIntervalMs(long gameTimeMs) {
+		askedAtMs.add(gameTimeMs);
 		return intervals.isEmpty() ? defaultIntervalMs : intervals.poll();
 	}
 

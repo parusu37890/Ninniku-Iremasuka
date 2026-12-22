@@ -1,5 +1,6 @@
 package io.github.parusu37890.ninniku.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -11,29 +12,48 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import io.github.parusu37890.ninniku.domain.Amount;
+import io.github.parusu37890.ninniku.domain.BowlState;
 import io.github.parusu37890.ninniku.domain.ClockType;
+import io.github.parusu37890.ninniku.domain.CustomerState;
+import io.github.parusu37890.ninniku.domain.EventType;
 import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.PauseReason;
 import io.github.parusu37890.ninniku.domain.Phase;
 import io.github.parusu37890.ninniku.domain.RuleViolation;
+import io.github.parusu37890.ninniku.domain.ZaruState;
+import io.github.parusu37890.ninniku.dto.response.BowlResponse;
+import io.github.parusu37890.ninniku.dto.response.CustomerResponse;
+import io.github.parusu37890.ninniku.dto.response.EventResponse;
 import io.github.parusu37890.ninniku.dto.response.GameStateResponse;
 import io.github.parusu37890.ninniku.dto.response.RulesResponse;
+import io.github.parusu37890.ninniku.dto.response.SeatResponse;
+import io.github.parusu37890.ninniku.dto.response.ZaruResponse;
 import io.github.parusu37890.ninniku.service.GameNotFoundException;
 import io.github.parusu37890.ninniku.service.GameService;
 import io.github.parusu37890.ninniku.service.InvalidRequestException;
@@ -112,6 +132,18 @@ class GameControllerTest {
 					.content("{\"clock\":\"FAST\"}"))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@ParameterizedTest(name = "{0}")
+		@ValueSource(longs = { 0L, 9_007_199_254_740_991L })
+		@DisplayName("シードは 0 と 2^53−1 の両端も使える")
+		void seedLimits(long seed) throws Exception {
+			given(gameService.start(null, seed)).willReturn(state());
+
+			mvc.perform(post("/api/games").contentType(MediaType.APPLICATION_JSON).content("{\"seed\":" + seed + "}"))
+					.andExpect(status().isCreated());
+
+			verify(gameService).start(null, seed);
 		}
 	}
 
@@ -241,6 +273,18 @@ class GameControllerTest {
 					.andExpect(status().isConflict())
 					.andExpect(jsonPath("$.code").value("CLOCK_NOT_MANUAL"))
 					.andExpect(jsonPath("$.detail").value("手動の時計の営業ではありません"));
+		}
+
+		@ParameterizedTest(name = "{0}")
+		@ValueSource(longs = { 1L, 600_000L })
+		@DisplayName("進めるミリ秒は 1 と 600000 の両端も使える")
+		void advanceLimits(long ms) throws Exception {
+			given(gameService.advance(ID, ms)).willReturn(state());
+
+			mvc.perform(post(GAME + "/advance").contentType(MediaType.APPLICATION_JSON).content("{\"ms\":" + ms + "}"))
+					.andExpect(status().isOk());
+
+			verify(gameService).advance(ID, ms);
 		}
 	}
 
@@ -605,6 +649,205 @@ class GameControllerTest {
 			mvc.perform(post(GAME + "/resume"))
 					.andExpect(status().isBadRequest())
 					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+		}
+
+		@Test
+		@DisplayName("URL の誤り（404）は、本文の書き方（415）より先に調べる")
+		void urlBeforeMediaType() throws Exception {
+			mvc.perform(post(GAME + "/unknown").contentType(MediaType.TEXT_PLAIN).content("x"))
+					.andExpect(status().isNotFound())
+					.andExpect(jsonPath("$.code").value("NOT_FOUND"));
+		}
+
+		@Test
+		@DisplayName("メソッドの誤り（405）は、本文の書き方（415）より先に調べる")
+		void methodBeforeMediaType() throws Exception {
+			mvc.perform(put(GAME + "/pause").contentType(MediaType.TEXT_PLAIN).content("x"))
+					.andExpect(status().isMethodNotAllowed())
+					.andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+		}
+	}
+
+	/** 書き方の誤り（詳細設計 5.3 の 400）。営業を探す前に断るので、GameService は呼ばれない（5.2）。 */
+	@Nested
+	@DisplayName("入力の誤り")
+	class InvalidInput {
+
+		@ParameterizedTest(name = "{0} {1} {2}")
+		@CsvSource(delimiter = '|', quoteCharacter = '`', textBlock = """
+				# 営業を始める
+				POST   |                             | {"seed":-1}
+				POST   |                             | {"seed":"abc"}
+				POST   |                             | {"seed":1.5}
+				POST   |                             | {"clock":"manual"}
+				POST   |                             | {"clock":1}
+				# 状態を取る
+				GET    | /ID?since=abc               |
+				# 一時停止
+				POST   | /ID/pause                   |
+				POST   | /ID/pause                   | {"reason":null}
+				POST   | /ID/pause                   | {"reason":"SLEEP"}
+				POST   | /ID/pause                   | {"reason":0}
+				# 時間を進める
+				POST   | /ID/advance                 |
+				POST   | /ID/advance                 | {}
+				POST   | /ID/advance                 | {"ms":-100}
+				POST   | /ID/advance                 | {"ms":100.5}
+				# ざる
+				POST   | /ID/zarus/0/boil            |
+				DELETE | /ID/zarus/0                 |
+				DELETE | /ID/zarus/5                 |
+				POST   | /ID/zarus/0/plate           | {"bowl":1}
+				POST   | /ID/zarus/5/plate           | {"bowl":1}
+				POST   | /ID/zarus/1/plate           |
+				POST   | /ID/zarus/1/plate           | {"bowl":1.9}
+				POST   | /ID/zarus/1/plate           | {"bowl":1,"customerId":""}
+				POST   | /ID/zarus/1/plate           | {"bowl":1,"customerId":"C1"}
+				# 具材
+				PUT    | /ID/bowls/0/ingredients/YASAI | {"amount":"MASHI"}
+				PUT    | /ID/bowls/x/ingredients/YASAI | {"amount":"MASHI"}
+				PUT    | /ID/bowls/1/ingredients/0     | {"amount":"MASHI"}
+				PUT    | /ID/bowls/1/ingredients/YASAI |
+				PUT    | /ID/bowls/1/ingredients/YASAI | {"amount":"OOMORI"}
+				PUT    | /ID/bowls/1/ingredients/YASAI | {"amount":2}
+				# ひも付ける・提供する・捨てる
+				POST   | /ID/bowls/0/assign          | {"customerId":"c1"}
+				POST   | /ID/bowls/1/assign          | {"customerId":"c0"}
+				POST   | /ID/bowls/1/assign          |
+				POST   | /ID/bowls/0/serve           | {"customerId":"c1"}
+				POST   | /ID/bowls/1/serve           | {"customerId":"1"}
+				POST   | /ID/bowls/1/serve           | {"customerId":null}
+				POST   | /ID/bowls/1/serve           |
+				DELETE | /ID/bowls/x                 |
+				""")
+		@DisplayName("400 INVALID_REQUEST で断り、GameService を呼ばない")
+		void invalid(String method, String path, String body) throws Exception {
+			String url = "/api/games" + (path == null ? "" : path.replace("ID", ID));
+			MockHttpServletRequestBuilder request = request(HttpMethod.valueOf(method), url)
+					.contentType(MediaType.APPLICATION_JSON);
+			if (body != null) {
+				request.content(body);
+			}
+
+			mvc.perform(request)
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+			verifyNoInteractions(gameService);
+		}
+	}
+
+	@Nested
+	@DisplayName("ルール違反（409）")
+	class Conflicts {
+
+		/** 詳細設計 5.3 の表のとおり。画面が detail をそのまま出すので、文も確かめる。 */
+		@ParameterizedTest(name = "{0}")
+		@CsvSource({
+				"NOT_RUNNING, 一時停止中です",
+				"GAME_OVER, 営業は終わりました",
+				"CLOCK_NOT_MANUAL, 手動の時計の営業ではありません",
+				"ZARU_IN_USE, ざるが空いていません",
+				"ZARU_EMPTY, ざるに麺がありません",
+				"NOT_BOILED, ゆで時間が足りません",
+				"BOWL_IN_USE, 丼にもう麺が入っています",
+				"NO_NOODLES, 丼に麺が入っていません",
+				"NO_CUSTOMER, 先にお客さんを選んでください",
+				"BOWL_ASSIGNED, その丼はもうお客さんが決まっています",
+				"CUSTOMER_NOT_SEATED, そのお客さんはもういません",
+				"ALREADY_HAS_BOWL, そのお客さんの丼はもうあります" })
+		@DisplayName("コードと説明の文が、設計書の表と同じ")
+		void codeAndDetail(String code, String detail) throws Exception {
+			given(gameService.resume(ID)).willThrow(new RuleViolation(RuleViolation.Code.valueOf(code)));
+
+			mvc.perform(post(GAME + "/resume"))
+					.andExpect(status().isConflict())
+					.andExpect(jsonPath("$.code").value(code))
+					.andExpect(jsonPath("$.detail").value(detail));
+		}
+
+		@Test
+		@DisplayName("設計書の表にないコードはない")
+		void noUnlistedCode() {
+			assertThat(RuleViolation.Code.values()).hasSize(12);
+		}
+	}
+
+	@Nested
+	@DisplayName("返事の形")
+	class Shape {
+
+		@Test
+		@DisplayName("エラーは application/problem+json で、決めた5つの項目だけを持つ（状態は入れない）")
+		void problemDetails() throws Exception {
+			given(gameService.boil(ID, 1)).willThrow(new RuleViolation(RuleViolation.Code.ZARU_IN_USE));
+
+			mvc.perform(post(GAME + "/zarus/1/boil"))
+					.andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+					.andExpect(content().json("""
+							{"type": "about:blank", "title": "Conflict", "status": 409,
+							 "detail": "ざるが空いていません", "code": "ZARU_IN_USE"}
+							""", JsonCompareMode.STRICT));
+		}
+
+		@Test
+		@DisplayName("状態は、設計書 3.8 の例と同じ JSON になる（null の項目も省かない）")
+		void stateJson() throws Exception {
+			Map<Ingredient, Amount> order = new EnumMap<>(Map.of(
+					Ingredient.YASAI, Amount.MASHI, Ingredient.NINNIKU, Amount.FUTSU,
+					Ingredient.ABURA, Amount.SUKUNAME, Ingredient.KARAME, Amount.ARI, Ingredient.CHEESE, Amount.ARI));
+			Map<Ingredient, Amount> inBowl = new EnumMap<>(Map.of(
+					Ingredient.YASAI, Amount.MASHI, Ingredient.NINNIKU, Amount.MASHI,
+					Ingredient.KARAME, Amount.ARI, Ingredient.TAMANEGI, Amount.ARI));
+			given(gameService.get(ID, 87L)).willReturn(new GameStateResponse(ID, ClockType.REAL, 42L,
+					new RulesResponse(20_000, 15_000, 30_000, 15_000), Phase.RUNNING, null, null, 241_300L, 1_240, 13, 1,
+					List.of(new SeatResponse(1, new CustomerResponse("c18", CustomerState.WAITING, order, 55_800, 41_900)),
+							new SeatResponse(5, null)),
+					List.of(new ZaruResponse(1, ZaruState.BOILING, "n21", 12_000, null),
+							new ZaruResponse(3, ZaruState.SOGGY, "n19", null, 17_000)),
+					List.of(new BowlResponse(1, BowlState.ASSIGNED, "n20", "c18", inBowl),
+							new BowlResponse(3, BowlState.EMPTY, null, null, Map.of())),
+					88L,
+					List.of(new EventResponse(88, 241_300L, EventType.NOODLE_SOGGY_PENALTY, -5, null, "n19", 3, null, null,
+							null)),
+					null));
+
+			mvc.perform(get(GAME).param("since", "87")).andExpect(content().json("""
+					{
+					  "gameId": "5b0d6c1e-3f6a-4d7e-9a51-2c8e0f4b7a90",
+					  "clock": "REAL",
+					  "seed": 42,
+					  "rules": {"boilMs": 20000, "soggyGraceMs": 15000, "autoDiscardMs": 30000, "leaveAfterOverdueMs": 15000},
+					  "phase": "RUNNING",
+					  "pauseReason": null,
+					  "countdownRemainingMs": null,
+					  "gameTimeMs": 241300,
+					  "score": 1240,
+					  "servedCount": 13,
+					  "outs": 1,
+					  "seats": [
+					    {"no": 1, "customer": {"id": "c18", "state": "WAITING",
+					      "order": {"YASAI": "MASHI", "NINNIKU": "FUTSU", "ABURA": "SUKUNAME", "KARAME": "ARI", "CHEESE": "ARI"},
+					      "deadlineMs": 55800, "deadlineRemainingMs": 41900}},
+					    {"no": 5, "customer": null}
+					  ],
+					  "zarus": [
+					    {"no": 1, "state": "BOILING", "noodleId": "n21", "boilRemainingMs": 12000, "boiledElapsedMs": null},
+					    {"no": 3, "state": "SOGGY", "noodleId": "n19", "boilRemainingMs": null, "boiledElapsedMs": 17000}
+					  ],
+					  "bowls": [
+					    {"no": 1, "state": "ASSIGNED", "noodleId": "n20", "customerId": "c18",
+					      "ingredients": {"YASAI": "MASHI", "NINNIKU": "MASHI", "KARAME": "ARI", "TAMANEGI": "ARI"}},
+					    {"no": 3, "state": "EMPTY", "noodleId": null, "customerId": null, "ingredients": {}}
+					  ],
+					  "lastEventSeq": 88,
+					  "events": [
+					    {"seq": 88, "gameTimeMs": 241300, "type": "NOODLE_SOGGY_PENALTY", "points": -5,
+					      "customerId": null, "noodleId": "n19", "zaru": 3, "bowl": null, "seat": null, "reason": null}
+					  ],
+					  "result": null
+					}
+					""", JsonCompareMode.STRICT));
 		}
 	}
 }
