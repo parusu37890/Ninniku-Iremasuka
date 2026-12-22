@@ -469,14 +469,94 @@
   }
 
   function renderPot() {
+    const hover = isHover('pot-trash') ? ' drop-hover' : '';
     return '<div class="pot">'
       + '<div class="panel-head"><span class="pot-title">鍋</span>'
-      + '<button class="trash" aria-label="鍋のゴミ箱" data-drop="pot-trash">' + trashIcon() + 'ゴミ箱</button></div>'
+      + '<button class="trash' + hover + '" aria-label="鍋のゴミ箱" data-drop="pot-trash">' + trashIcon() + 'ゴミ箱</button></div>'
       + '<div class="pot-water">' + app.state.zarus.map(renderZaru).join('') + '</div></div>';
   }
 
+  // ざるの絵（見本 game-portrait.html のテボ）。柄と網は共通で、中身と輪の色が状態で変わる。
+  const ZARU_HANDLE = '<path d="M47 18 L52 13" stroke="#C9D1D5" stroke-width="3.5" stroke-linecap="round"></path>'
+    + '<path d="M52 13 L63 2" stroke="#7A5232" stroke-width="5" stroke-linecap="round"></path>';
+  const ZARU_MESH = '<circle cx="31" cy="35" r="25" fill="url(#mesh)" opacity="0.55"></circle>'
+    + '<circle cx="31" cy="35" r="25" fill="none" stroke="#D5DCDF" stroke-width="3"></circle>';
+  const NOODLE_PATH = 'M14 29 q5 -5 10 0 t10 0 t10 0 t6 0 M12 36 q5 -5 10 0 t10 0 t10 0 t8 0 M14 43 q5 -5 10 0 t10 0 t10 0 t6 0 M20 50 q5 -4 10 0 t10 0';
+  const SOGGY_PATH = 'M13 30 q6 -6 12 0 t12 0 t12 0 M11 38 q6 -6 12 0 t12 0 t12 0 t6 0 M15 46 q6 -5 12 0 t12 0 t10 0';
+  const ZARU_INSIDE = {
+    EMPTY: '<circle cx="31" cy="35" r="25" fill="#2F4A55"></circle><circle cx="31" cy="35" r="24" fill="#6FA3B8" opacity="0.18"></circle>',
+    BOILING: '<circle cx="31" cy="35" r="25" fill="#2F4A55"></circle>'
+      + '<path d="' + NOODLE_PATH + '" stroke="#EDE4C6" stroke-width="2.6" fill="none" stroke-linecap="round" opacity="0.7"></path>'
+      + '<circle cx="31" cy="35" r="24" fill="#6FA3B8" opacity="0.28"></circle>'
+      + '<g class="bubbles"><circle cx="21" cy="27" r="2" fill="none" stroke="#FFFFFF" opacity="0.7"></circle>'
+      + '<circle cx="40" cy="44" r="1.6" fill="none" stroke="#FFFFFF" opacity="0.7"></circle>'
+      + '<circle cx="37" cy="24" r="1.2" fill="none" stroke="#FFFFFF" opacity="0.7"></circle></g>',
+    READY: '<circle cx="31" cy="35" r="25" fill="#3A3F42"></circle>'
+      + '<path d="' + NOODLE_PATH + '" stroke="#C99E3E" stroke-width="3.8" fill="none" stroke-linecap="round"></path>'
+      + '<path d="' + NOODLE_PATH + '" stroke="#F6DA8E" stroke-width="2.2" fill="none" stroke-linecap="round"></path>',
+    SOGGY: '<circle cx="31" cy="35" r="25" fill="#3A3F42"></circle>'
+      + '<path d="' + SOGGY_PATH + '" stroke="#9C7838" stroke-width="6" fill="none" stroke-linecap="round"></path>'
+      + '<path d="' + SOGGY_PATH + '" stroke="#CFAE68" stroke-width="3.6" fill="none" stroke-linecap="round"></path>',
+  };
+  const ZARU_RING = { READY: '#4CC45A', SOGGY: '#F0473C' };
+  const STEAM = '<path class="steam" d="M20 9 q-3 -4 0 -8 M31 8 q-3 -4 0 -7 M42 9 q-3 -4 0 -8" stroke="#E6EEF1" stroke-width="1.8" fill="none" opacity="0.75" stroke-linecap="round"></path>';
+
+  /** ざる（8.4）。札には次にすることを出し、下に時間の目盛りを出す。 */
   function renderZaru(zaru) {
-    return '<div class="zaru"></div>';
+    const rules = app.state.rules;
+    const size = app.layout === 'portrait' ? 54 : 52;
+    const state = zaru.state;
+    let tag;
+    let label;
+    if (state === 'BOILING') {
+      const remaining = ceilSeconds(decreasing(zaru.boilRemainingMs));
+      tag = 'あと' + remaining + '秒';
+      label = 'ゆで中、ゆで上がりまであと' + remaining + '秒';
+    } else if (state === 'READY') {
+      tag = '取れる';
+      label = 'ゆで上がり、あと' + ceilSeconds(rules.soggyGraceMs - increasing(zaru.boiledElapsedMs)) + '秒で伸び始める';
+    } else if (state === 'SOGGY') {
+      tag = '伸び中';
+      label = '伸び中、あと' + ceilSeconds(rules.autoDiscardMs - increasing(zaru.boiledElapsedMs)) + '秒で廃棄';
+    } else {
+      tag = '押してゆでる';
+      label = '空、押すとゆで始める';
+    }
+    const ring = ZARU_RING[state] ? '<circle cx="31" cy="35" r="29" fill="none" stroke="' + ZARU_RING[state] + '" stroke-width="3.5"></circle>' : '';
+    // 描き直すたびに動きが最初に戻らないよう、時計に合わせて動きの途中から始める
+    const phase = state === 'BOILING' ? 'style="animation-delay:-' + ((performance.now() % 4800) / 1000).toFixed(1) + 's"' : '';
+    const svg = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 66 66" aria-hidden="true" class="zaru-svg" ' + phase + '>'
+      + (state === 'BOILING' ? STEAM : '') + ring + ZARU_HANDLE + ZARU_INSIDE[state] + ZARU_MESH + '</svg>';
+    const dragging = app.drag && app.drag.kind === 'zaru' && app.drag.data.no === String(zaru.no);
+    const attrs = state === 'EMPTY'
+      ? ' data-tap="boil" data-no="' + zaru.no + '"'
+      : ' data-drag="zaru" data-no="' + zaru.no + '"';
+    return '<button class="zaru' + (dragging ? ' dragging' : '') + '" aria-label="ざる' + zaru.no + '、' + label + '"' + attrs + '>'
+      + '<div class="zaru-pic" style="width:' + size + 'px;height:' + size + 'px">' + svg
+      + '<span class="zaru-tag tag-' + state.toLowerCase() + '">' + tag + '</span></div>'
+      + renderZaruScale(zaru) + '</button>';
+  }
+
+  /**
+   * 時間の目盛り。ゆで（青）→ 取れる（緑）→ 伸び（赤）の帯に、今の位置を白い印で示す。
+   * 帯の長さは状態の rules から決め、画面に数字を書き込まない（8.4）。
+   */
+  function renderZaruScale(zaru) {
+    const rules = app.state.rules;
+    const width = app.layout === 'portrait' ? 60 : 58;
+    const parts = [rules.boilMs, rules.soggyGraceMs, rules.autoDiscardMs - rules.soggyGraceMs];
+    const total = rules.boilMs + rules.autoDiscardMs;
+    const current = { BOILING: 0, READY: 1, SOGGY: 2 }[zaru.state];
+    const segment = (cls, flex, index) => '<span class="' + cls + (index === current ? ' now' : '') + '" style="flex:' + flex + '"></span>';
+    let position = null;
+    if (zaru.state === 'BOILING') {
+      position = (rules.boilMs - Math.max(0, decreasing(zaru.boilRemainingMs))) / total;
+    } else if (zaru.state === 'READY' || zaru.state === 'SOGGY') {
+      position = (rules.boilMs + Math.min(rules.autoDiscardMs, increasing(zaru.boiledElapsedMs))) / total;
+    }
+    const marker = position === null ? '' : '<span class="marker" style="left:calc(' + (position * 100).toFixed(1) + '% - 1.5px)"></span>';
+    return '<div class="scale' + (position === null ? ' idle' : '') + '" aria-hidden="true" style="width:' + width + 'px">'
+      + segment('s-boil', parts[0], 0) + segment('s-ready', parts[1], 1) + segment('s-soggy', parts[2], 2) + marker + '</div>';
   }
 
   function renderBenchHead() {
@@ -546,6 +626,7 @@
   /** 押したときの操作。data-tap の値で決まる。 */
   const TAPS = {
     start: () => startGame(),
+    boil: (data) => act('POST', '/zarus/' + data.no + '/boil'),
     rules: () => showScreen('rules'),
     title: () => showScreen('title'),
   };
@@ -560,6 +641,14 @@
    * label: 指の下に付ける札。drop: 離した所（data-drop のある要素の data-* か null）での操作。
    */
   const DRAGS = {
+    zaru: {
+      label: (data) => '麺（ざる' + data.no + '）',
+      drop: (data, target) => {
+        if (target.drop === 'pot-trash') {
+          act('DELETE', '/zarus/' + data.no);
+        }
+      },
+    },
     ingredient: {
       label: (data) => ingredientOf(data.ingredient).name + (ingredientOf(data.ingredient).call ? AMOUNT_NAMES[data.amount] : ''),
       drop: (data, target) => {

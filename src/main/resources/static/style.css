@@ -109,6 +109,32 @@ button { font-family: inherit; cursor: pointer; }
 .pot-water { flex: 1; min-height: 0; border-radius: 14px; border: 3px solid #A7B0B4; background: radial-gradient(ellipse at 50% 40%, #3E5F6B, #1F3036); padding: 4px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .layout-landscape .pot-water { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
+.zaru { background: none; border: none; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; color: inherit; touch-action: none; }
+.zaru.dragging { opacity: 0.45; }
+.zaru-pic { position: relative; }
+.zaru-pic svg { display: block; }
+.zaru-tag { position: absolute; bottom: -3px; left: 50%; transform: translateX(-50%); color: #FFFFFF; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 4px; line-height: 17px; white-space: nowrap; }
+.tag-empty { background: #4B5559; color: #E3E7E9 !important; }
+.tag-boiling { background: #1F5FA8; }
+.tag-ready { background: #2E7D32; }
+.tag-soggy { background: #C8322A; }
+.scale { position: relative; height: 6px; display: flex; gap: 1px; flex: none; }
+.scale > span { opacity: 0.35; }
+.scale.idle > span { opacity: 0.2; }
+.scale > span.now { opacity: 1; }
+.scale .s-boil { background: #4F8FD6; border-radius: 3px 0 0 3px; }
+.scale .s-ready { background: #4CC45A; }
+.scale .s-soggy { background: #F0473C; border-radius: 0 3px 3px 0; }
+.scale .marker { position: absolute; top: -3px; width: 3px; height: 12px; background: #FFFFFF; border-radius: 1px; box-shadow: 0 0 0 1px #1E2427; opacity: 1; }
+.steam { animation: steam 1.6s ease-in-out infinite; animation-delay: inherit; }
+.bubbles { animation: bubbles 1.2s ease-in-out infinite; animation-delay: inherit; }
+@keyframes steam { 0%, 100% { transform: translateY(0); opacity: 0.75; } 50% { transform: translateY(-2px); opacity: 0.35; } }
+@keyframes bubbles { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+/* 動きを減らす設定のときは、湯気などの動きを止める（8.7） */
+@media (prefers-reduced-motion: reduce) {
+  .steam, .bubbles { animation: none; }
+}
+
 /* ---- 作業台と丼（8.5） ---- */
 .bench { flex: 1; min-width: 0; background: #AEB5B9; border-radius: 10px; padding: 6px; box-sizing: border-box; display: flex; flex-direction: column; gap: 4px; color: #1E2427; }
 .layout-landscape .bench { min-height: 0; }
