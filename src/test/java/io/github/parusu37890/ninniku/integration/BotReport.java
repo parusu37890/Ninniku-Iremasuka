@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>合否を決めるテストではないので、名前を Test で終わらせず、ふだんの {@code ./mvnw verify} では動かさない。
  * 動かすときは {@code ./mvnw test -Dtest=BotReport}。結果は target/bot-report.md に書く。
  * 調整値は {@code -Dgame.rules.arrival-interval-min=5s} のように渡すと、変えて試せる。
- * 遊ぶ回数は {@code -Dbot.games=50} で変えられる。
+ * 遊ぶ回数は {@code -Dbot.games=50} で変えられる。営業はメモリに残るので、大きく増やすとメモリが足りなくなる。
  */
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -74,7 +74,7 @@ class BotReport {
 	@Test
 	@DisplayName("ボットに遊ばせて、もつ時間・スコア・失点を表にする")
 	void report() throws Exception {
-		int games = Integer.getInteger("bot.games", 200);
+		int games = Integer.getInteger("bot.games", 100);
 		StringBuilder table = new StringBuilder("各 " + games + " 回（シード 1〜" + games + "）、最長 "
 				+ LIMIT_MS / 60_000 + " 分で打ち切り。数字は 下位10% / 中央 / 上位10%。\n\n"
 				+ "| ボット | もつ時間 | スコア | 提供杯数 | 誤提供（平均） | 伸びの減点（平均） | 1杯にかかった秒（平均） | 30分もった割合 |\n"

@@ -179,6 +179,27 @@ class ScreenTest {
 				.isTrue();
 	}
 
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(value = Device.class, names = { "LANDSCAPE", "PC" })
+	@DisplayName("横の配置では、知らせが3行並んでも、具材の欄にもスコアの帯にも重ならない（NIN-67）")
+	void noticesDoNotCoverIngredients(Device device) {
+		Screen screen = running(device);
+		screen.boilReady();
+
+		screen.advance(18_000);
+
+		assertThat(screen.notices()).hasCount(3);
+		// 知らせは1.5秒で消えるので、位置は1回でまとめて測る
+		assertThat((Boolean) screen.page().evaluate("""
+				() => {
+				  const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+				  const notices = [...document.querySelectorAll('.notice')].map((n) => n.getBoundingClientRect());
+				  return notices.length === 3 && notices.every((n) =>
+				    n.top >= box('.topbar').bottom && n.bottom <= box('.ingredients').top
+				    && n.left >= box('.right').left - 0.5 && n.right <= box('.right').right + 0.5);
+				}""")).isTrue();
+	}
+
 	@Test
 	@DisplayName("向きを変えると配置が替わり、営業は止まらず、ドラッグの途中なら取り消す")
 	void rotate() {
@@ -265,6 +286,31 @@ class ScreenTest {
 		assertThat(screen.notices()).hasText("ゆで時間が足りません");
 		assertThat(screen.zaru(1)).containsText("あと20秒");
 		assertThat(screen.bowl(1)).containsText("空の丼");
+		assertThat(screen.notices()).hasCount(0);
+	}
+
+	@ParameterizedTest(name = "{0}")
+	@EnumSource(value = Device.class, names = { "PORTRAIT", "LANDSCAPE" })
+	@DisplayName("具材のボタンを押しただけなら、丼へスワイプすることを知らせる。続けて押しても1行だけ（NIN-66）")
+	void ingredientTapHint(Device device) {
+		Screen screen = running(device);
+
+		screen.ingredient("YASAI", "MASHI").click();
+		screen.ingredient("CHEESE", "ARI").click();
+
+		assertThat(screen.notices()).hasText("具材は丼へスワイプして入れます");
+		assertThat(screen.notices()).hasCount(0);
+	}
+
+	@Test
+	@DisplayName("具材を丼へスワイプして入れたときは、知らせを出さない")
+	void noHintAfterSwipe() {
+		Screen screen = running(Device.PORTRAIT);
+		screen.plateForFirstCustomer();
+
+		screen.swipe(screen.ingredient("YASAI", "MASHI"), screen.bowl(1));
+
+		screen.waitForState("s => s.bowls[0].ingredients.YASAI === 'MASHI'");
 		assertThat(screen.notices()).hasCount(0);
 	}
 

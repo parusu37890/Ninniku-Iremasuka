@@ -367,6 +367,15 @@
     }, NOTICE_MS);
   }
 
+  const SWIPE_HINT = '具材は丼へスワイプして入れます';
+
+  /** 具材のボタンを押しただけのときの案内（8.6、NIN-66）。得点の知らせを押し出さないように、出ている間は重ねない。 */
+  function hintSwipe() {
+    if (app.notices.some((notice) => notice.text === SWIPE_HINT)) return;
+    notify(SWIPE_HINT, 'info');
+    render();
+  }
+
   // ---- 配置と拡大・縮小（8.2） ----
 
   /** 横長の画面（スマホの横、PC）は横用、縦長は縦用。 */
@@ -875,7 +884,7 @@
     const drag = app.drag;
     const active = drag && drag.kind === 'ingredient' && drag.data.ingredient === ingredient.key && drag.data.amount === amount;
     const cls = 'ing-btn' + (ingredient.cls ? ' extra ' + ingredient.cls : '') + (active ? ' active' : '');
-    return '<button class="' + cls + '" data-drag="ingredient" data-ingredient="' + ingredient.key + '" data-amount="' + amount + '"'
+    return '<button class="' + cls + '" data-tap="ingredient" data-drag="ingredient" data-ingredient="' + ingredient.key + '" data-amount="' + amount + '"'
       + ' aria-label="' + ingredient.name + (ingredient.call ? AMOUNT_NAMES[amount] : '') + '。丼へドラッグして入れる">' + inner + '</button>';
   }
 
@@ -924,6 +933,7 @@
     resume: () => act('POST', '/resume'),
     quit: () => leaveGame(),
     remove: (data) => putIngredient(Number(data.bowl), data.ingredient, 'NASHI'),
+    ingredient: () => hintSwipe(),
     rules: () => showScreen('rules'),
     title: () => showScreen('title'),
   };

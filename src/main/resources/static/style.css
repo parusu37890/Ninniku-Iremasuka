@@ -65,6 +65,8 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ---- 得点の知らせ（8.7） ---- */
 .notices { position: relative; height: 22px; flex: none; }
+/* 横は、3行並んでも下の具材のボタンに重ならないように、最初から3行ぶん（22px×3 + 間3px×2）空けておく（NIN-67） */
+.layout-landscape .right .notices { height: 72px; }
 .notice-stack { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; z-index: 20; pointer-events: none; }
 .notice { background: #6A1F18; color: #FFE1DA; font-size: 12px; font-weight: 500; padding: 2px 12px; border-radius: 11px; line-height: 18px; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
 .notice.plus { background: #1F5C2A; color: #E3F7DE; }
