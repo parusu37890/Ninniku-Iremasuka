@@ -121,6 +121,45 @@ class ScreenTest {
 		assertThat(screen.bowl(2)).containsText("席" + screen.state("s => s.seats.find(x => x.customer).no"));
 	}
 
+	/** 客なしの丼を丼2と丼3に作る。あとに入れた丼3が選ばれている。 */
+	private Screen withTwoUnassignedBowls() {
+		Screen screen = running(Device.PORTRAIT);
+		screen.zaru(2).click();
+		screen.waitForState("s => s.zarus[1].state === 'BOILING'");
+		screen.boilReady();
+		screen.swipe(screen.zaru(1), screen.bowl(2));
+		assertThat(screen.bowl(2)).containsText("席？");
+		screen.swipe(screen.zaru(2), screen.bowl(3));
+		assertThat(screen.bowl(3)).containsText("席？");
+		return screen;
+	}
+
+	@Test
+	@DisplayName("客なしの丼が2つあり、どれも選んでいなければ、番号の小さい丼に客が決まる（NIN-65）")
+	void assignSmallestUnassignedBowl() {
+		Screen screen = withTwoUnassignedBowls();
+		screen.bowl(1).click();
+		assertThat(screen.bowl(1)).hasClass(cls("selected"));
+
+		screen.ticket("c1").click();
+
+		screen.waitForState("s => s.bowls[1].customerId === 'c1'");
+		assertThat(screen.bowl(2)).hasClass(cls("selected"));
+		assertThat(screen.bowl(3)).containsText("席？");
+		assertThat(screen.page().locator(".call-cells > *")).hasCount(7);
+	}
+
+	@Test
+	@DisplayName("客なしの丼が2つあっても、選んでいる丼があれば、その丼に客が決まる")
+	void assignSelectedUnassignedBowl() {
+		Screen screen = withTwoUnassignedBowls();
+
+		screen.ticket("c1").click();
+
+		screen.waitForState("s => s.bowls[2].customerId === 'c1'");
+		assertThat(screen.bowl(2)).containsText("席？");
+	}
+
 	@ParameterizedTest(name = "{0}")
 	@EnumSource(Device.class)
 	@DisplayName("営業画面の押す所が全部、画面の中に収まる（スクロールしない）")

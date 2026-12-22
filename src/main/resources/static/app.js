@@ -931,7 +931,7 @@
   /**
    * 注文票を選ぶ。その客が丼を持っていれば、コールの欄もその丼に切り替える（8.5）。
    * 客がまだ丼を持っておらず、客なしの丼があれば、その丼を客にひも付ける（NIN-64）。
-   * ひも付ける丼は、選んでいる客なしの丼。選んでいなければ、客なしの丼が1つだけのときのその丼。
+   * ひも付ける丼は、選んでいる客なしの丼。選んでいなければ、番号がいちばん小さい客なしの丼（NIN-65）。
    */
   async function selectCustomer(customerId) {
     app.selectedCustomerId = customerId;
@@ -957,8 +957,8 @@
   function unassignedBowlToAssign() {
     const selected = selectedBowl();
     if (selected && selected.state === 'UNASSIGNED') return selected;
-    const unassigned = app.state.bowls.filter((bowl) => bowl.state === 'UNASSIGNED');
-    return unassigned.length === 1 ? unassigned[0] : null;
+    // 客なしの丼はどれも麺だけで中身が同じなので、どれに決めてもよい
+    return app.state.bowls.find((bowl) => bowl.state === 'UNASSIGNED') || null;
   }
 
   /** 丼を選ぶ。コールの欄がその丼に切り替わる。 */
