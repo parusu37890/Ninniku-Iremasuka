@@ -331,9 +331,42 @@
 
   /** 営業画面以外の画面（基本設計 6.1）。 */
   function renderScreen() {
-    return '<div class="screen">'
-      + '<h1 class="overlay-title">ニンニク入れますか？</h1>'
+    switch (app.screen) {
+      case 'rules':
+        return renderRules();
+      default:
+        return renderTitle();
+    }
+  }
+
+  function renderTitle() {
+    return '<div class="screen title-screen">'
+      + '<p class="title-sub">ゲーム性検証プロトタイプ</p>'
+      + '<h1 class="title-logo">ニンニク<br>入れますか？</h1>'
+      + '<div class="title-bowl">' + window.drawBowl({ w: 160, yasai: 'MASHI', ninniku: 'FUTSU', abura: 'MASHI', karame: 'true' }) + '</div>'
+      + '<div class="title-buttons">'
       + '<button class="btn btn-primary" data-tap="start">スタート</button>'
+      + '<button class="btn btn-secondary" data-tap="rules">ルール説明</button>'
+      + '</div>'
+      + renderNotices()
+      + '</div>';
+  }
+
+  /** ルール説明（要件定義書 5章の仮置き: チュートリアルの代わりに1画面で説明する）。 */
+  function renderRules() {
+    const items = [
+      ['客', 'お客さんが空いている席に座ります。注文票には「小」とトッピングだけが書いてあります。'],
+      ['ゆでる', '空のざるを押すと麺をゆでます（20秒）。「取れる」になったら食べごろです。'],
+      ['盛る', '注文票を選んでから、ざるを丼へスワイプ。麺を入れるとコール（ヤサイ・ニンニク・アブラ・カラメ）が出ます。'],
+      ['具材', '具材のボタンを丼へスワイプ。コールの欄は、合っていれば緑、違えば赤。赤い枠を押すと外せます。'],
+      ['出す', '丼をお客さんの席へスワイプ。正解は +100、誤提供は −50 で、どちらでもすぐ帰ります。'],
+      ['失点', '麺はゆで上がりから15秒を過ぎると1秒ごとに −5。鍋のゴミ箱へ捨てられます。'],
+      ['アウト', '提供期限を15秒過ぎるとお客さんが帰り、1アウト。3アウトで営業終了です。'],
+    ];
+    return '<div class="screen rules-screen">'
+      + '<h2 class="rules-title">ルール説明</h2>'
+      + '<dl class="rules-list">' + items.map((item) => '<dt>' + item[0] + '</dt><dd>' + item[1] + '</dd>').join('') + '</dl>'
+      + '<button class="btn btn-secondary" data-tap="title">タイトルへ</button>'
       + '</div>';
   }
 
@@ -399,8 +432,36 @@
     return '<div class="seats">' + column(0) + column(3) + '</div>';
   }
 
+  /** 注文票（8.3）。注文票には「小」とトッピングだけを出し、コールは出さない（2章）。 */
   function renderSeat(seat) {
-    return '<div class="seat-empty">席' + seat.no + '　空席</div>';
+    const customer = seat.customer;
+    if (!customer) {
+      return '<div class="seat-empty">席' + seat.no + '　空席</div>';
+    }
+    const rules = app.state.rules;
+    const remaining = decreasing(customer.deadlineRemainingMs);
+    const overdue = remaining < 0;
+    const ratio = overdue
+      ? Math.min(1, -remaining / rules.leaveAfterOverdueMs)
+      : Math.min(1, remaining / customer.deadlineMs);
+    const timeText = overdue ? '超過 ' + floorSeconds(-remaining) + '秒' : ceilSeconds(remaining) + '秒';
+    const toppings = INGREDIENTS.filter((ingredient) => ingredient.topping && customer.order[ingredient.key]);
+    const toppingHtml = toppings.length
+      ? toppings.map((ingredient) => '<div class="topping">' + icon(ingredient.icon, app.layout === 'portrait' ? 16 : 18)
+        + '<span>' + ingredient.name + '</span></div>').join('')
+      : '<span class="no-topping">' + (app.layout === 'portrait' ? 'トッピングなし' : 'なし') + '</span>';
+    const label = '席' + seat.no + '、' + (overdue ? '提供期限を' + timeText.replace('超過 ', '') + '超過' : '残り' + timeText)
+      + '、ラーメン小、トッピング ' + (toppings.length ? toppings.map((ingredient) => ingredient.name).join(' ') : 'なし');
+    const cls = 'ticket'
+      + (app.selectedCustomerId === customer.id ? ' selected' : '')
+      + (isHover('seat', 'customer', customer.id) ? ' drop-hover' : '');
+    return '<div class="' + cls + '" role="group" aria-label="' + label + '" data-tap="ticket" data-drop="seat"'
+      + ' data-seat="' + seat.no + '" data-customer="' + customer.id + '">'
+      + '<div class="ticket-head"><span class="seat-no">席' + seat.no + '</span>'
+      + '<div class="bar' + (overdue ? ' over' : '') + '"><i style="width:' + (ratio * 100).toFixed(1) + '%"></i></div>'
+      + '<span class="time' + (overdue ? ' over' : '') + '">' + timeText + '</span></div>'
+      + '<div class="ticket-body"><span class="size">小</span><div class="toppings">' + toppingHtml + '</div></div>'
+      + '</div>';
   }
 
   function trashIcon() {
@@ -467,8 +528,15 @@
 
   /** カウントダウン、一時停止、通信切断は、営業画面の上に重ねて出す（8.7）。ストーリーごとに足す。 */
   function renderOverlay() {
+    const state = app.state;
     if (app.connectionLost) {
       return '<div class="overlay"><p class="overlay-title">通信が切れました</p><p class="overlay-text">つながるまで待っています</p></div>';
+    }
+    if (state.phase === 'COUNTDOWN') {
+      const remaining = state.countdownRemainingMs - interpolatedMs('COUNTDOWN');
+      return '<div class="overlay countdown" aria-live="assertive">'
+        + '<p class="overlay-text">' + (state.gameTimeMs === 0 ? '営業開始まで' : '再開まで') + '</p>'
+        + '<p class="countdown-num">' + Math.max(1, ceilSeconds(remaining)) + '</p></div>';
     }
     return '';
   }
@@ -478,7 +546,14 @@
   /** 押したときの操作。data-tap の値で決まる。 */
   const TAPS = {
     start: () => startGame(),
+    rules: () => showScreen('rules'),
+    title: () => showScreen('title'),
   };
+
+  function showScreen(screen) {
+    app.screen = screen;
+    render();
+  }
 
   /**
    * ドラッグできるもの。data-drag の値で決まる。

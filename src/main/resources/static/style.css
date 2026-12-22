@@ -164,6 +164,30 @@ button { font-family: inherit; cursor: pointer; }
 .btn-primary { background: #E0B04A; color: #2B1D12; }
 .btn-secondary { background: #4A3628; color: #F6EBD3; border: 1px solid #7A6049; }
 
+/* ---- カウントダウン ---- */
+.countdown-num { font-size: 96px; font-weight: 700; line-height: 1; margin: 0; color: #FBF1DC; }
+
+/* ---- タイトルとルール説明（基本設計 6.1） ---- */
+.title-screen { gap: 14px; }
+.title-sub { margin: 0; font-size: 12px; color: #CDBB9C; letter-spacing: 0.1em; }
+.title-logo { margin: 0; font-size: 34px; line-height: 1.25; font-weight: 700; color: #FBF1DC; }
+.title-bowl { margin: 4px 0; }
+.title-buttons { display: flex; flex-direction: column; gap: 12px; }
+.layout-landscape .title-screen { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto; align-content: center; column-gap: 32px; }
+.layout-landscape .title-sub { grid-column: 1; grid-row: 1; align-self: end; }
+.layout-landscape .title-logo { grid-column: 1; grid-row: 2; }
+.layout-landscape .title-bowl { grid-column: 2; grid-row: 1 / span 2; justify-self: center; align-self: center; }
+.layout-landscape .title-buttons { grid-column: 1 / span 2; grid-row: 3; flex-direction: row; justify-content: center; }
+.title-screen .notices { position: absolute; top: 8px; left: 0; right: 0; }
+.rules-screen { justify-content: flex-start; gap: 12px; padding: 20px 18px; }
+.layout-landscape .rules-screen { padding: 12px 24px; gap: 8px; }
+.rules-title { margin: 0; font-size: 20px; }
+.layout-landscape .rules-title { font-size: 16px; }
+.rules-list { margin: 0; display: grid; grid-template-columns: 52px 1fr; gap: 8px 10px; text-align: left; font-size: 13px; line-height: 1.6; }
+.layout-landscape .rules-list { grid-template-columns: 52px 1fr 52px 1fr; font-size: 12px; line-height: 1.5; gap: 6px 10px; }
+.rules-list dt { font-weight: 700; color: #E0B04A; }
+.rules-list dd { margin: 0; color: #F6EBD3; }
+
 /* ---- 開発用（?clock=MANUAL のときだけ出す。詳細設計 8.9） ---- */
 #dev-panel { position: fixed; left: 4px; top: 4px; z-index: 2000; display: flex; align-items: center; gap: 4px; background: rgba(0, 0, 0, 0.65); color: #FFFFFF; padding: 4px 6px; border-radius: 6px; font-size: 12px; }
 #dev-panel[hidden] { display: none; }

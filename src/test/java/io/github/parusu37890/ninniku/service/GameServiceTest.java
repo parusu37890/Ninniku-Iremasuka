@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import io.github.parusu37890.ninniku.domain.ClockType;
+import io.github.parusu37890.ninniku.domain.Ingredient;
 import io.github.parusu37890.ninniku.domain.MutableClock;
 import io.github.parusu37890.ninniku.domain.PauseReason;
 import io.github.parusu37890.ninniku.domain.Phase;
@@ -171,6 +172,46 @@ class GameServiceTest {
 			String id = service.start(ClockType.REAL, 42L).gameId();
 
 			assertViolation(() -> service.advance(id, 100), RuleViolation.Code.CLOCK_NOT_MANUAL);
+		}
+	}
+
+	@Nested
+	@DisplayName("来店（受け入れ条件 1・3 は domain のテストで確かめる）")
+	class Arrival {
+
+		@Test
+		@DisplayName("カウントダウンが終わると、最初の客が席に座る")
+		void firstCustomerSitsAfterCountdown() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			GameStateResponse state = service.advance(id, 3_000);
+
+			assertThat(state.phase()).isEqualTo(Phase.RUNNING);
+			assertThat(state.seats()).filteredOn(seat -> seat.customer() != null).hasSize(1);
+		}
+
+		@Test
+		@DisplayName("カウントダウン中は、まだ誰も座らない")
+		void noCustomerDuringCountdown() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			GameStateResponse state = service.advance(id, 2_900);
+
+			assertThat(state.seats()).allMatch(seat -> seat.customer() == null);
+		}
+
+		@Test
+		@DisplayName("座った客の ID は c1 で、注文にはヤサイ・ニンニク・アブラが必ず入る")
+		void firstCustomerHasOrder() {
+			String id = service.start(ClockType.MANUAL, 42L).gameId();
+
+			GameStateResponse state = service.advance(id, 3_000);
+
+			var customer = state.seats().stream().filter(seat -> seat.customer() != null).findFirst()
+					.orElseThrow().customer();
+			assertThat(customer.id()).isEqualTo("c1");
+			assertThat(customer.order()).containsKeys(
+					Ingredient.YASAI, Ingredient.NINNIKU, Ingredient.ABURA);
 		}
 	}
 
