@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>丼の部品の見本</title>
+<!-- 丼を部品の重ね合わせで描く見本。本番では各部品を画像生成 AI で作った透明背景の画像に差し替える（docs/03_詳細設計.md 8章）。 -->
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=swap" rel="stylesheet">
+<style>
+body { margin: 0; padding: 24px; background: #241812; color: #F6EBD3; font-family: 'Noto Sans JP', sans-serif; }
+h1 { font-size: 18px; margin: 0 0 4px; }
+p { font-size: 13px; color: #CDBB9C; margin: 0 0 20px; }
+h2 { font-size: 14px; margin: 24px 0 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 12px; }
+figure { margin: 0; background: #C9CFD2; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; align-items: center; }
+figcaption { color: #1E2427; font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<h1>丼の部品の見本（仮の絵）</h1>
+<p>丼・スープ・麺・ヤサイ（4段階）・アブラ・ニンニク・カラメ・玉ねぎ・チーズ・うずらを重ねて描く。斜め上30〜45度から見た角度。</p>
+
+<h2>重ねる順番</h2>
+<div class="row">
+<figure><div class="bowl" data-w="120" data-soup="false"></div><figcaption>空の丼</figcaption></figure>
+<figure><div class="bowl" data-w="120"></div><figcaption>スープと麺</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-karame="true"></div><figcaption>カラメのスープ</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="MASHI" data-ninniku="MASHI" data-abura="MASHI" data-karame="true" data-tamanegi="true" data-cheese="true" data-uzura="true"></div><figcaption>全部のせ</figcaption></figure>
+</div>
+
+<h2>ヤサイの量</h2>
+<div class="row">
+<figure><div class="bowl" data-w="120" data-yasai="SUKUNAME"></div><figcaption>少なめ</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="FUTSU"></div><figcaption>普通</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="MASHI"></div><figcaption>マシ</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="MASHIMASHI"></div><figcaption>マシマシ</figcaption></figure>
+</div>
+
+<h2>アブラ・ニンニクの量（ヤサイ普通）</h2>
+<div class="row">
+<figure><div class="bowl" data-w="120" data-yasai="FUTSU" data-abura="SUKUNAME" data-ninniku="SUKUNAME"></div><figcaption>少なめ</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="FUTSU" data-abura="FUTSU" data-ninniku="FUTSU"></div><figcaption>普通</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="FUTSU" data-abura="MASHI" data-ninniku="MASHI"></div><figcaption>マシ</figcaption></figure>
+<figure><div class="bowl" data-w="120" data-yasai="FUTSU" data-abura="MASHIMASHI" data-ninniku="MASHIMASHI"></div><figcaption>マシマシ</figcaption></figure>
+</div>
+<script src="bowl.js"></script>
+</body>
+</html>
